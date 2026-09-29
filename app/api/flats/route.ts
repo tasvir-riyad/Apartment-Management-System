@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
 import { requireAdminSession } from '@/lib/auth';
+import { invalidateBootstrapCache } from '@/lib/cache';
 
 export async function GET() {
   try {
@@ -16,14 +17,6 @@ export async function GET() {
                 tenant: { isActive: true },
               },
               include: { tenant: true },
-            },
-            rentCharges: {
-              orderBy: { month: 'desc' },
-              take: 1,
-            },
-            payments: {
-              orderBy: { paidOn: 'desc' },
-              take: 1,
             },
           },
         },
@@ -84,6 +77,7 @@ export async function PUT(req: Request) {
       },
     });
 
+    invalidateBootstrapCache();
     return NextResponse.json({ success: true, flat: updated });
   } catch (error: any) {
     return NextResponse.json({ error: error.message }, { status: 500 });

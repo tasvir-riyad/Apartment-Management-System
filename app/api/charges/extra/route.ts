@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
 import { requireAdminSession } from '@/lib/auth';
+import { invalidateBootstrapCache } from '@/lib/cache';
 
 export async function POST(req: Request) {
   try {
@@ -50,6 +51,7 @@ export async function POST(req: Request) {
         },
       });
 
+      invalidateBootstrapCache();
       return NextResponse.json({
         success: true,
         message: `সকল ${rentableFlats.length} টি ফ্ল্যাটে ৳${chargeAmount} অতিরিক্ত চার্জ যুক্ত করা হয়েছে।`,
@@ -71,6 +73,7 @@ export async function POST(req: Request) {
         },
       });
 
+      invalidateBootstrapCache();
       return NextResponse.json({
         success: true,
         message: `ফ্ল্যাটে ৳${chargeAmount} অতিরিক্ত চার্জ যুক্ত করা হয়েছে।`,

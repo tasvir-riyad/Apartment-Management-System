@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
 import { requireAdminSession } from '@/lib/auth';
+import { invalidateBootstrapCache } from '@/lib/cache';
 
 export async function POST(req: Request) {
   try {
@@ -21,9 +22,31 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: 'ফ্ল্যাট পাওয়া যায়নি' }, { status: 404 });
     }
 
-    const currentMonth = new Date().toISOString().slice(0, 7);
-    const dateStr = new Date().toISOString().slice(0, 10).replace(/-/g, '');
-    const receiptNo = `PAY-${flat.code}-${dateStr}-${Math.floor(1000 + Math.random() * 9000)}`;
+    const now = new Date();
+    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    const monthAbbr = months[now.getMonth()];
+    const day = now.getDate();
+    const baseReceiptNo = `ST-${flat.code}-${monthAbbr}${day}`;
+    let receiptNo = baseReceiptNo;
+    const existingReceipts = await prisma.payment.findMany({
+      where: {
+        receiptNo: {
+          startsWith: baseReceiptNo,
+        },
+      },
+      select: { receiptNo: true },
+    });
+    if (existingReceipts.length > 0) {
+      const existingSet = new Set(existingReceipts.map((p) => p.receiptNo));
+      if (existingSet.has(baseReceiptNo)) {
+        let suffix = 2;
+        while (existingSet.has(`${baseReceiptNo}-${suffix}`)) {
+          suffix++;
+        }
+        receiptNo = `${baseReceiptNo}-${suffix}`;
+      }
+    }
+    const currentMonth = now.toISOString().slice(0, 7);
 
     if (action === 'CLEAR_ALL') {
       // Find all unpaid or partial rent charges
@@ -79,10 +102,12 @@ export async function POST(req: Request) {
         },
       });
 
+      invalidateBootstrapCache();
       return NextResponse.json({
         success: true,
         message: `${flat.code} ফ্ল্যাটের বকেয়া সফলভাবে পরিশোধিত হিসেবে চিহ্নিত হয়েছে।`,
         totalCleared,
+        receiptNo,
       });
     } else if (action === 'PARTIAL') {
       const payAmount = Number(amount) || 0;
@@ -139,10 +164,12 @@ export async function POST(req: Request) {
         },
       });
 
+      invalidateBootstrapCache();
       return NextResponse.json({
         success: true,
         message: `${flat.code} ফ্ল্যাটের ৳${payAmount.toLocaleString('en-IN')} আংশিক পরিশোধ জমা হয়েছে।`,
         paidAmount: payAmount,
+        receiptNo,
       });
     }
 

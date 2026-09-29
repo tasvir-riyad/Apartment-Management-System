@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
 import { requireAdminSession } from '@/lib/auth';
 import { updateFlatLiftFee } from '@/lib/billing';
+import { invalidateBootstrapCache } from '@/lib/cache';
 
 export async function PATCH(
   req: Request,
@@ -19,6 +20,7 @@ export async function PATCH(
 
     const updated = await updateFlatLiftFee(id, Number(liftFee), session.userId);
 
+    invalidateBootstrapCache();
     return NextResponse.json({
       success: true,
       message: `Lift fee for flat ${updated.code} set to ৳${updated.liftFee}`,

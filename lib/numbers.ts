@@ -37,14 +37,14 @@ export function amountInBengaliWords(amount: number): string {
     return `${tens[ten]}${rem > 0 ? ' ' + units[rem] : ''}`;
   }
 
-  let crore = Math.floor(amount / 10000000);
+  const crore = Math.floor(amount / 10000000);
   let remainder = amount % 10000000;
-  let lakh = Math.floor(remainder / 100000);
+  const lakh = Math.floor(remainder / 100000);
   remainder = remainder % 100000;
-  let thousand = Math.floor(remainder / 1000);
+  const thousand = Math.floor(remainder / 1000);
   remainder = remainder % 1000;
-  let hundred = Math.floor(remainder / 100);
-  let rest = remainder % 100;
+  const hundred = Math.floor(remainder / 100);
+  const rest = remainder % 100;
 
   const parts: string[] = [];
 

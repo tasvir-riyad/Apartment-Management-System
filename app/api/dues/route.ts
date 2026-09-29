@@ -1,19 +1,13 @@
 import { NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
 import { requireAdminSession } from '@/lib/auth';
-import { calculateFlatBalance } from '@/lib/billing';
+import { calculateAllFlatBalances } from '@/lib/billing';
 
 export async function GET() {
   try {
     await requireAdminSession();
 
-    const flats = await prisma.flat.findMany({
-      orderBy: { code: 'asc' },
-    });
-
-    const flatSummaries = await Promise.all(
-      flats.map((flat) => calculateFlatBalance(flat.id))
-    );
+    const flatSummaries = await calculateAllFlatBalances();
 
     // Aggregate statistics
     let totalExpectedMonthly = 0;

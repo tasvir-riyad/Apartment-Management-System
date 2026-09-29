@@ -1,6 +1,24 @@
 import { NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
 import { requireAdminSession } from '@/lib/auth';
+import { invalidateBootstrapCache } from '@/lib/cache';
+import { amountInBengaliWords } from '@/lib/numbers';
+
+const MONTH_NAMES_EN = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const BENGALI_TO_EN_MONTH: Record<string, string> = {
+  'জানুয়ারি': 'Jan',
+  'ফেব্রুয়ারি': 'Feb',
+  'মার্চ': 'Mar',
+  'এপ্রিল': 'Apr',
+  'মে': 'May',
+  'জুন': 'Jun',
+  'জুলাই': 'Jul',
+  'আগস্ট': 'Aug',
+  'সেপ্টেম্বর': 'Sep',
+  'অক্টোবর': 'Oct',
+  'নভেম্বর': 'Nov',
+  'ডিসেম্বর': 'Dec',
+};
 
 export async function POST(req: Request) {
   try {
@@ -59,26 +77,26 @@ export async function POST(req: Request) {
       billingMonth ||
       `${year || new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, '0')}`;
 
-    // Bulk Extra Charge application if selected
+    // Fast Bulk Extra Charge application if selected
     if (applyExtraToAll && extraChargeNum > 0) {
       const allRentable = await prisma.flat.findMany({
         where: { type: { not: 'OWNER' } },
         select: { id: true },
       });
 
-      for (const rf of allRentable) {
-        if (rf.id !== flatId) {
-          await prisma.extraCharge.create({
-            data: {
-              flatId: rf.id,
-              month: targetMonth,
-              category: 'SERVICE',
-              label: extraChargeLabel,
-              amount: extraChargeNum,
-              status: 'UNPAID',
-            },
-          });
-        }
+      const records = allRentable
+        .filter((rf) => rf.id !== flatId)
+        .map((rf) => ({
+          flatId: rf.id,
+          month: targetMonth,
+          category: 'SERVICE',
+          label: extraChargeLabel,
+          amount: extraChargeNum,
+          status: 'UNPAID',
+        }));
+
+      if (records.length > 0) {
+        await prisma.extraCharge.createMany({ data: records });
       }
     }
 
@@ -96,16 +114,47 @@ export async function POST(req: Request) {
       });
     }
 
-    // Generate unique receipt number: ST-YYYYMM-FLAT-XXXX
-    const randomSuffix = Math.floor(1000 + Math.random() * 9000);
-    const receiptNo = `ST-${targetMonth.replace('-', '')}-${flat.code}-${randomSuffix}`;
-
     // Format display date
     const now = new Date();
     const finalDay = day || now.getDate();
     const finalMonthName = monthName || 'সেপ্টেম্বর';
     const finalYear = year || now.getFullYear();
     const formattedDate = `${finalDay} ${finalMonthName} ${finalYear}`;
+
+    // Receipt number format: ST-A2-Sep30
+    let monthAbbr = MONTH_NAMES_EN[now.getMonth()];
+    if (monthName && BENGALI_TO_EN_MONTH[monthName]) {
+      monthAbbr = BENGALI_TO_EN_MONTH[monthName];
+    } else if (targetMonth && targetMonth.includes('-')) {
+      const mNum = parseInt(targetMonth.split('-')[1], 10);
+      if (!isNaN(mNum) && mNum >= 1 && mNum <= 12) {
+        monthAbbr = MONTH_NAMES_EN[mNum - 1];
+      }
+    }
+
+    const baseReceiptNo = `ST-${flat.code}-${monthAbbr}${finalDay}`;
+    let receiptNo = baseReceiptNo;
+
+    // Check unique constraint: append -2, -3... only if same receiptNo exists (single DB roundtrip)
+    const existingReceipts = await prisma.payment.findMany({
+      where: {
+        receiptNo: {
+          startsWith: baseReceiptNo,
+        },
+      },
+      select: { receiptNo: true },
+    });
+
+    if (existingReceipts.length > 0) {
+      const existingSet = new Set(existingReceipts.map((p) => p.receiptNo));
+      if (existingSet.has(baseReceiptNo)) {
+        let suffix = 2;
+        while (existingSet.has(`${baseReceiptNo}-${suffix}`)) {
+          suffix++;
+        }
+        receiptNo = `${baseReceiptNo}-${suffix}`;
+      }
+    }
 
     // Complete breakdown metadata stored as JSON in payment notes
     const receiptMeta = {
@@ -169,8 +218,47 @@ export async function POST(req: Request) {
       });
     }
 
-    // Audit log
-    await prisma.auditLog.create({
+    // Construct full receipt object to return immediately (eliminates secondary fetch roundtrip)
+    const receiptData = {
+      receiptNo: payment.receiptNo,
+      flatCode: flat.code,
+      floorEn: flat.floor.labelEn,
+      floorBn: flat.floor.labelBn,
+      tenantNameBn: receiptMeta.tenantName,
+      tenantNameEn: flat.leases[0]?.tenant?.fullNameEn || 'Tenant',
+      tenantPhone: receiptMeta.tenantPhone,
+      month: payment.month,
+      paidOn: payment.paidOn,
+      formattedDate,
+      billingPeriod: receiptMeta.billingPeriod,
+      day: finalDay,
+      monthName: finalMonthName,
+      year: finalYear,
+      method: paymentMethod,
+      referenceNo: referenceNo || null,
+      notes: adminNote || '',
+      amount: paidAmountNum,
+      amountInWordsBn: amountInBengaliWords(paidAmountNum),
+      baseRentPortion: baseRentNum,
+      liftPortion: liftFeeNum,
+      extraCharge: extraChargeNum,
+      extraChargeLabel,
+      previousDue: prevDueNum,
+      totalPayable,
+      paidAmount: paidAmountNum,
+      balanceDue,
+      building: {
+        nameBn: 'সাঈদী টাওয়ার',
+        nameEn: 'Sayedi Tower',
+        addressBn: 'চৌধুরী সড়ক, বোয়ালিয়ারকুল, লোহাগাড়া, চট্টগ্রাম',
+        addressEn: 'Chowdhury Road, Boaliarkul, Lohagara, Chattogram',
+        phoneOwner: '01815826053',
+        phoneSecondary: '01632-443446',
+      },
+    };
+
+    // Non-blocking audit log
+    prisma.auditLog.create({
       data: {
         actorId: session.userId,
         action: 'GENERATE_CUSTOM_RECEIPT',
@@ -186,12 +274,15 @@ export async function POST(req: Request) {
           extraCharge: extraChargeNum,
         }),
       },
-    });
+    }).catch(console.error);
+
+    invalidateBootstrapCache();
 
     return NextResponse.json({
       success: true,
       message: `ফ্ল্যাট ${flat.code} এর জন্য অফিসিয়াল মানি রিসিট নং ${receiptNo} সফলভাবে তৈরি হয়েছে।`,
       receiptNo,
+      receipt: receiptData,
       payment,
     });
   } catch (error: any) {

@@ -218,36 +218,37 @@ export default function AdminDashboardPage() {
     }
   };
 
-  // Load initial data
-  const fetchData = async () => {
+  // Load administrative data via the high-speed consolidated bootstrap endpoint
+  const fetchData = async (forceRefresh = false) => {
     try {
-      const meRes = await fetch('/api/auth/me');
-      const meData = await meRes.json();
-      if (!meData.authenticated || (meData.user.role !== 'ADMIN' && meData.user.role !== 'SUPER_ADMIN')) {
+      const res = await fetch(`/api/admin/bootstrap${forceRefresh ? '?refresh=true' : ''}`);
+      if (res.status === 401 || res.status === 403) {
         router.push('/login');
         return;
       }
-      setCurrentUser(meData.user);
 
-      // Fetch Floors & Flats
-      const flatsRes = await fetch('/api/flats');
-      const flatsJson = await flatsRes.json();
-      if (flatsJson.success) setFloors(flatsJson.floors);
+      const data = await res.json();
+      if (!data.success) {
+        router.push('/login');
+        return;
+      }
 
-      // Fetch Dues summary
-      const duesRes = await fetch('/api/dues');
-      const duesJson = await duesRes.json();
-      if (duesJson.success) setDuesData(duesJson);
+      setCurrentUser(data.user);
+      if (data.floors) setFloors(data.floors);
+      if (data.duesData) setDuesData(data.duesData);
+      if (data.payments) setPayments(data.payments);
+      if (data.tenants) setTenants(data.tenants);
 
-      // Fetch Payments
-      const paymentsRes = await fetch('/api/payments');
-      const paymentsJson = await paymentsRes.json();
-      if (paymentsJson.success) setPayments(paymentsJson.payments);
-
-      // Fetch Tenants
-      const tenantsRes = await fetch('/api/tenants');
-      const tenantsJson = await tenantsRes.json();
-      if (tenantsJson.success) setTenants(tenantsJson.tenants);
+      // Cache locally for instantaneous subsequent rendering
+      try {
+        localStorage.setItem('sayedi_admin_cache', JSON.stringify({
+          user: data.user,
+          floors: data.floors,
+          duesData: data.duesData,
+          payments: data.payments,
+          tenants: data.tenants,
+        }));
+      } catch (err) {}
     } catch (e) {
       console.error(e);
     } finally {
@@ -256,6 +257,20 @@ export default function AdminDashboardPage() {
   };
 
   useEffect(() => {
+    // Instantaneous optimistic cache hydration
+    try {
+      const cached = localStorage.getItem('sayedi_admin_cache');
+      if (cached) {
+        const parsed = JSON.parse(cached);
+        if (parsed.user) setCurrentUser(parsed.user);
+        if (parsed.floors) setFloors(parsed.floors);
+        if (parsed.duesData) setDuesData(parsed.duesData);
+        if (parsed.payments) setPayments(parsed.payments);
+        if (parsed.tenants) setTenants(parsed.tenants);
+        setLoading(false);
+      }
+    } catch (err) {}
+
     fetchData();
   }, []);
 
@@ -505,12 +520,16 @@ export default function AdminDashboardPage() {
           const data = await res.json();
           if (res.ok) {
             setBillReportModalOpen(false);
-            setActionSuccess(`বিল রিপোর্ট ও অফিসিয়াল মানি রিসিট সফলভাবে তৈরি হয়েছে! রসিদ নং: ${data.receiptNo}`);
-            const receiptRes = await fetch(`/api/receipts/${data.receiptNo}`);
-            const receiptJson = await receiptRes.json();
-            if (receiptJson.success) {
-              setSelectedReceipt(receiptJson.receipt);
+            if (data.receipt) {
+              setSelectedReceipt(data.receipt);
+            } else if (data.receiptNo) {
+              const receiptRes = await fetch(`/api/receipts/${data.receiptNo}`);
+              const receiptJson = await receiptRes.json();
+              if (receiptJson.success) {
+                setSelectedReceipt(receiptJson.receipt);
+              }
             }
+            setActionSuccess(`বিল রিপোর্ট ও অফিসিয়াল মানি রিসিট সফলভাবে তৈরি হয়েছে! রসিদ নং: ${data.receiptNo}`);
             fetchData();
             setTimeout(() => setActionSuccess(''), 6000);
           } else {
@@ -751,45 +770,45 @@ export default function AdminDashboardPage() {
       <Navbar user={currentUser} />
 
       {/* Top Header & Smooth Back Navigation Bar */}
-      <div className="bg-white border-b border-slate-200 px-4 sm:px-8 py-3 shadow-xs">
-        <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
+      <div className="bg-white border-b border-slate-200 px-3 sm:px-8 py-3 shadow-xs">
+        <div className="max-w-7xl mx-auto flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4">
+          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
             <Link
               href="/"
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 hover:text-slate-950 font-bold text-xs transition border border-slate-300"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 hover:text-slate-950 font-bold text-xs transition border border-slate-300 min-h-[36px] shrink-0"
               title="মূল পাবলিক ওয়েবসাইটে ফিরে যান"
             >
               <ArrowLeft className="w-3.5 h-3.5 text-blue-900" />
               <span>মূল ওয়েবসাইট</span>
             </Link>
             <div className="h-6 w-px bg-slate-200 hidden sm:block"></div>
-            <div>
-              <div className="flex items-center gap-2">
-                <span className="px-2 py-0.5 rounded bg-blue-900 text-white font-bold text-[11px]">
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap">
+                <span className="px-2 py-0.5 rounded bg-blue-900 text-white font-bold text-[10px] sm:text-[11px]">
                   অ্যাডমিন প্যানেল
                 </span>
-                <h2 className="text-base sm:text-lg font-black text-slate-900">
+                <h2 className="text-sm sm:text-base lg:text-lg font-black text-slate-900 truncate">
                   সাঈদী টাওয়ার — প্রশাসনিক ও হিসাব কন্ট্রোল
                 </h2>
               </div>
-              <p className="text-xs text-slate-500">
+              <p className="text-[11px] sm:text-xs text-slate-500 truncate hidden xs:block">
                 লোহাগাড়া, চট্টগ্রাম • ৭ তলা বিশিষ্ট আধুনিক আবাসিক ভবন (২০ ইউনিট)
               </p>
             </div>
           </div>
 
           {/* Quick Universal Buttons */}
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 self-stretch sm:self-auto">
             <button
               onClick={() => openBillReportModal()}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-amber-500 hover:bg-amber-600 text-slate-950 text-xs font-black rounded-xl transition shadow-xs cursor-pointer min-h-[40px]"
+              className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 px-3 sm:px-3.5 py-2 bg-amber-500 hover:bg-amber-600 text-slate-950 text-xs font-black rounded-xl transition shadow-xs cursor-pointer min-h-[40px]"
             >
               <FileText className="w-4 h-4" />
               <span>বিল রিপোর্ট ও রসিদ তৈরি</span>
             </button>
             <Link
               href="/"
-              className="inline-flex items-center gap-1.5 px-3 py-2 bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold rounded-xl transition shadow-xs min-h-[40px]"
+              className="inline-flex items-center justify-center gap-1.5 px-3 py-2 bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold rounded-xl transition shadow-xs min-h-[40px]"
             >
               <Home className="w-3.5 h-3.5 text-amber-300" />
               <span className="hidden sm:inline">হোমপেজ দেখুন</span>
@@ -1174,8 +1193,8 @@ export default function AdminDashboardPage() {
                 </button>
               </div>
 
-              <div className="overflow-x-auto">
-                <table className="w-full text-xs text-left">
+              <div className="overflow-x-auto -mx-4 sm:mx-0 px-4 sm:px-0">
+                <table className="w-full text-xs text-left min-w-[680px]">
                   <thead className="bg-slate-100/75 text-slate-700 font-bold border-b border-slate-200">
                     <tr>
                       <th className="py-3 px-4">ফ্ল্যাট কোড</th>
@@ -1730,7 +1749,7 @@ export default function AdminDashboardPage() {
       {/* ========================================================================= */}
       {rentEditModalOpen && targetRentFlat && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-3 sm:p-4 backdrop-blur-xs overflow-y-auto">
-          <div className="bg-white rounded-3xl p-6 sm:p-8 max-w-md w-full shadow-2xl border border-slate-200 my-auto">
+          <div className="bg-white rounded-2xl sm:rounded-3xl p-5 sm:p-8 max-w-md w-full shadow-2xl border border-slate-200 my-auto max-h-[94vh] overflow-y-auto">
             <div className="flex items-center justify-between pb-4 border-b border-slate-200 mb-5">
               <div className="flex items-center gap-2">
                 <Edit className="w-5 h-5 text-emerald-700 shrink-0" />
@@ -1814,7 +1833,7 @@ export default function AdminDashboardPage() {
       {/* ========================================================================= */}
       {liftEditModalOpen && targetLiftFlat && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-3 sm:p-4 backdrop-blur-xs overflow-y-auto">
-          <div className="bg-white rounded-3xl p-6 sm:p-8 max-w-md w-full shadow-2xl border border-slate-200 my-auto">
+          <div className="bg-white rounded-2xl sm:rounded-3xl p-5 sm:p-8 max-w-md w-full shadow-2xl border border-slate-200 my-auto max-h-[94vh] overflow-y-auto">
             <div className="flex items-center justify-between pb-4 border-b border-slate-200 mb-5">
               <div className="flex items-center gap-2">
                 <Sliders className="w-5 h-5 text-amber-600 shrink-0" />
@@ -1876,7 +1895,7 @@ export default function AdminDashboardPage() {
       {/* ========================================================================= */}
       {dueClearModalOpen && targetDueFlat && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-3 sm:p-4 backdrop-blur-xs overflow-y-auto">
-          <div className="bg-white rounded-3xl p-6 sm:p-8 max-w-md w-full shadow-2xl border border-slate-200 my-auto">
+          <div className="bg-white rounded-2xl sm:rounded-3xl p-5 sm:p-8 max-w-md w-full shadow-2xl border border-slate-200 my-auto max-h-[94vh] overflow-y-auto">
             <div className="flex items-center justify-between pb-4 border-b border-slate-200 mb-5">
               <div className="flex items-center gap-2">
                 <CreditCard className="w-5 h-5 text-blue-900 shrink-0" />
@@ -2147,8 +2166,8 @@ export default function AdminDashboardPage() {
       {/* MODAL 5: MANDATORY DOUBLE CONFIRMATION FOR "উঠা / নামা" (MOVE IN/OUT)      */}
       {/* ========================================================================= */}
       {occupancyConfirmModalOpen && targetTenantForOccupancy && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-xs">
-          <div className="bg-white rounded-3xl p-6 sm:p-8 max-w-md w-full shadow-2xl border-2 border-amber-400 animate-in fade-in zoom-in duration-150">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-3 sm:p-4 backdrop-blur-xs overflow-y-auto">
+          <div className="bg-white rounded-2xl sm:rounded-3xl p-5 sm:p-8 max-w-md w-full shadow-2xl border-2 border-amber-400 my-auto max-h-[94vh] overflow-y-auto animate-in fade-in zoom-in duration-150">
             <div className="w-12 h-12 rounded-2xl bg-amber-100 border border-amber-300 flex items-center justify-center mx-auto mb-4 text-amber-700">
               <AlertTriangle className="w-7 h-7" />
             </div>
@@ -2581,8 +2600,8 @@ export default function AdminDashboardPage() {
       {/* PASSWORD CONFIRMATION MODAL (CONFIRM ANY DATA CHANGE)                      */}
       {/* ========================================================================= */}
       {passwordModalOpen && pendingAction && (
-        <div className="fixed inset-0 z-[99] flex items-center justify-center bg-black/75 p-4 backdrop-blur-xs">
-          <div className="bg-white rounded-3xl p-6 sm:p-7 max-w-md w-full shadow-2xl border-2 border-blue-900 animate-in fade-in zoom-in duration-150">
+        <div className="fixed inset-0 z-[99] flex items-center justify-center bg-black/75 p-3 sm:p-4 backdrop-blur-xs overflow-y-auto">
+          <div className="bg-white rounded-2xl sm:rounded-3xl p-5 sm:p-7 max-w-md w-full shadow-2xl border-2 border-blue-900 my-auto max-h-[94vh] overflow-y-auto animate-in fade-in zoom-in duration-150">
             <div className="w-12 h-12 rounded-2xl bg-blue-100 border border-blue-200 flex items-center justify-center mx-auto mb-4 text-blue-900">
               <Lock className="w-6 h-6" />
             </div>

@@ -16,14 +16,17 @@ interface LanguageContextType {
 const LanguageContext = createContext<LanguageContextType | undefined>(undefined);
 
 export function LanguageProvider({ children }: { children: React.ReactNode }) {
-  const [lang, setLang] = useState<Language>('bn'); // Bangla is default as per requirements
-
-  useEffect(() => {
-    const saved = localStorage.getItem('sayedi_lang') as Language;
-    if (saved && (saved === 'bn' || saved === 'en')) {
-      setLang(saved);
+  const [lang, setLang] = useState<Language>(() => {
+    if (typeof window !== 'undefined') {
+      try {
+        const saved = localStorage.getItem('sayedi_lang') as Language;
+        if (saved && (saved === 'bn' || saved === 'en')) {
+          return saved;
+        }
+      } catch {}
     }
-  }, []);
+    return 'bn';
+  });
 
   const handleSetLang = (newLang: Language) => {
     setLang(newLang);

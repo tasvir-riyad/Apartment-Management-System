@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
 import { requireAdminSession } from '@/lib/auth';
+import { invalidateBootstrapCache } from '@/lib/cache';
 import bcrypt from 'bcryptjs';
 
 export async function GET() {
@@ -116,6 +117,7 @@ export async function POST(req: Request) {
       },
     });
 
+    invalidateBootstrapCache();
     return NextResponse.json({ success: true, tenant });
   } catch (error: any) {
     return NextResponse.json({ error: error.message }, { status: 500 });
@@ -223,6 +225,7 @@ async function removeTenantAndVacate(session: any, tenantId?: string, flatId?: s
     },
   });
 
+  invalidateBootstrapCache();
   return { success: true, message: 'ভাড়াটিয়ার পূর্বের সমস্ত তথ্য সফলভাবে মুছে ফেলা হয়েছে এবং ফ্ল্যাটটি খালি করা হয়েছে।' };
 }
 
@@ -405,6 +408,7 @@ export async function PUT(req: Request) {
       },
     });
 
+    invalidateBootstrapCache();
     return NextResponse.json({ success: true, tenant: updatedTenant });
   } catch (error: any) {
     return NextResponse.json({ error: error.message }, { status: 500 });

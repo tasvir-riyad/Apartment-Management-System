@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
 import { getCurrentSession, requireAdminSession } from '@/lib/auth';
 import { recordPayment } from '@/lib/billing';
+import { invalidateBootstrapCache } from '@/lib/cache';
 
 export async function GET(req: Request) {
   try {
@@ -69,6 +70,7 @@ export async function POST(req: Request) {
       notes,
     });
 
+    invalidateBootstrapCache();
     return NextResponse.json({
       success: true,
       message: 'Payment recorded successfully',

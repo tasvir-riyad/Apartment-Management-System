@@ -205,6 +205,110 @@ export async function calculateFlatBalance(flatId: string): Promise<FlatBalanceS
 }
 
 /**
+ * Calculate the complete ledger balance and aging for all flats in a single batch query.
+ * Avoids N+1 query overhead across remote database connections.
+ */
+export async function calculateAllFlatBalances(): Promise<FlatBalanceSummary[]> {
+  const rawResults: any[] = await prisma.$queryRaw`
+    SELECT 
+      f.id AS "flatId",
+      f.code AS "flatCode",
+      f.type AS "type",
+      f."baseRent"::float AS "baseRent",
+      f."liftFee"::float AS "liftFee",
+      f.status AS "flatStatus",
+      fl."labelEn" AS "floorLabelEn",
+      fl."labelBn" AS "floorLabelBn",
+      t."fullNameBn" AS "tenantNameBn",
+      t."fullNameEn" AS "tenantNameEn",
+      t.phone AS "tenantPhone",
+      COALESCE(rc."rentTotal", 0)::float AS "totalRentCharges",
+      COALESCE(rc."liftTotal", 0)::float AS "totalLiftCharges",
+      COALESCE(ec."extraTotal", 0)::float AS "totalExtraCharges",
+      COALESCE(p."paidTotal", 0)::float AS "totalPaid"
+    FROM "Flat" f
+    JOIN "Floor" fl ON f."floorId" = fl.id
+    LEFT JOIN LATERAL (
+      SELECT l."tenantId"
+      FROM "Lease" l
+      WHERE l."flatId" = f.id AND l.status = 'ACTIVE'
+      ORDER BY l."startDate" DESC
+      LIMIT 1
+    ) l ON true
+    LEFT JOIN "Tenant" t ON t.id = l."tenantId"
+    LEFT JOIN (
+      SELECT "flatId", SUM("rentAmount") AS "rentTotal", SUM("liftAmount") AS "liftTotal"
+      FROM "RentCharge"
+      GROUP BY "flatId"
+    ) rc ON rc."flatId" = f.id
+    LEFT JOIN (
+      SELECT "flatId", SUM(amount) AS "extraTotal"
+      FROM "ExtraCharge"
+      GROUP BY "flatId"
+    ) ec ON ec."flatId" = f.id
+    LEFT JOIN (
+      SELECT "flatId", SUM(amount) AS "paidTotal"
+      FROM "Payment"
+      WHERE status = 'APPROVED' AND "isDeleted" = false
+      GROUP BY "flatId"
+    ) p ON p."flatId" = f.id
+    ORDER BY f.code ASC
+  `;
+
+  const threshold = 30000;
+
+  return rawResults.map((row) => {
+    const totalRentCharges = Number(row.totalRentCharges || 0);
+    const totalLiftCharges = Number(row.totalLiftCharges || 0);
+    const totalExtraCharges = Number(row.totalExtraCharges || 0);
+    const totalPaid = Number(row.totalPaid || 0);
+
+    const totalCharges = totalRentCharges + totalLiftCharges + totalExtraCharges;
+    const netBalance = totalCharges - totalPaid;
+
+    const totalDue = netBalance > 0 ? netBalance : 0;
+    const advanceBalance = netBalance < 0 ? Math.abs(netBalance) : 0;
+    const isOverdueThreshold = totalDue >= threshold;
+
+    let displayStatus = 'PAID';
+    if (row.type === 'OWNER') {
+      displayStatus = 'OWNER';
+    } else if (row.flatStatus === 'VACANT') {
+      displayStatus = 'VACANT';
+    } else if (totalDue === 0) {
+      displayStatus = 'PAID';
+    } else if (totalPaid > 0) {
+      displayStatus = 'PARTIAL';
+    } else {
+      displayStatus = 'OVERDUE';
+    }
+
+    return {
+      flatId: row.flatId,
+      flatCode: row.flatCode,
+      floorLabelEn: row.floorLabelEn,
+      floorLabelBn: row.floorLabelBn,
+      type: row.type,
+      baseRent: Number(row.baseRent || 0),
+      liftFee: Number(row.liftFee || 0),
+      tenantNameBn: row.tenantNameBn || undefined,
+      tenantNameEn: row.tenantNameEn || undefined,
+      tenantPhone: row.tenantPhone || undefined,
+      totalRentCharges,
+      totalLiftCharges,
+      totalExtraCharges,
+      totalCharges,
+      totalPaid,
+      totalDue,
+      advanceBalance,
+      isOverdueThreshold,
+      status: displayStatus,
+    };
+  });
+}
+
+
+/**
  * Update a flat's Lift Fee.
  * Admin can manually set how much each flat pays for the Lift (initial 0).
  */

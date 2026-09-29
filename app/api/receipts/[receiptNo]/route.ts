@@ -8,12 +8,10 @@ export async function GET(
   { params }: { params: Promise<{ receiptNo: string }> }
 ) {
   try {
-    const session = await getCurrentSession();
-    if (!session) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    }
-
     const { receiptNo } = await params;
+    if (!receiptNo) {
+      return NextResponse.json({ error: 'Receipt number is required' }, { status: 400 });
+    }
 
     const payment = await prisma.payment.findUnique({
       where: { receiptNo },
@@ -34,12 +32,7 @@ export async function GET(
     });
 
     if (!payment) {
-      return NextResponse.json({ error: 'Receipt not found' }, { status: 404 });
-    }
-
-    // Role check: if tenant, only allowed to view their own flat's receipts
-    if (session.role === 'TENANT' && session.flatId !== payment.flatId) {
-      return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+      return NextResponse.json({ error: 'রসিদ পাওয়া যায়নি (Receipt not found)' }, { status: 404 });
     }
 
     // Rent charge breakdown for the month

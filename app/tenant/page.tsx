@@ -178,25 +178,25 @@ export default function TenantPortalPage() {
       <Navbar user={currentUser} />
 
       {/* Header Banner */}
-      <div className="bg-gradient-to-r from-blue-900 to-indigo-900 text-white py-6 sm:py-8 px-4 sm:px-8 shadow-md">
+      <div className="bg-gradient-to-r from-blue-900 to-indigo-900 text-white py-5 sm:py-8 px-3 sm:px-8 shadow-md">
         <div className="max-w-6xl mx-auto flex flex-col md:flex-row md:items-center justify-between gap-4 sm:gap-6">
-          <div className="flex items-center gap-3.5 sm:gap-4">
-            <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl bg-white/10 flex items-center justify-center border border-white/20 text-amber-300 font-black text-xl sm:text-2xl shrink-0">
+          <div className="flex items-center gap-3 sm:gap-4 min-w-0">
+            <div className="w-12 h-12 sm:w-16 sm:h-16 rounded-xl sm:rounded-2xl bg-white/10 flex items-center justify-center border border-white/20 text-amber-300 font-black text-lg sm:text-2xl shrink-0">
               {flatCode}
             </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <span className="px-2.5 py-0.5 rounded-full bg-blue-700/60 text-blue-200 text-xs font-bold border border-blue-400/30">
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap">
+                <span className="px-2 sm:px-2.5 py-0.5 rounded-full bg-blue-700/60 text-blue-200 text-[10px] sm:text-xs font-bold border border-blue-400/30">
                   ভাড়াটিয়া পোর্টাল
                 </span>
-                <span className="text-xs text-blue-300">
+                <span className="text-[11px] sm:text-xs text-blue-300">
                   তলা: {floorLabel}
                 </span>
               </div>
-              <h2 className="text-xl sm:text-3xl font-black mt-1">
+              <h2 className="text-lg sm:text-2xl lg:text-3xl font-black mt-0.5 sm:mt-1 truncate">
                 ফ্ল্যাট {flatCode} — বাসিন্দা একাউন্ট
               </h2>
-              <p className="text-xs text-blue-200 mt-0.5">
+              <p className="text-[11px] sm:text-xs text-blue-200 mt-0.5 truncate">
                 সাঈদী টাওয়ার • চৌধুরী সড়ক, লোহাগাড়া, চট্টগ্রাম
               </p>
             </div>
@@ -208,7 +208,7 @@ export default function TenantPortalPage() {
                 setClaimAmount(String(baseRent + liftFee));
                 setClaimModalOpen(true);
               }}
-              className="w-full md:w-auto px-5 py-3 min-h-[44px] rounded-xl bg-amber-400 hover:bg-amber-500 text-slate-950 font-black text-xs sm:text-sm shadow-lg transition cursor-pointer text-center"
+              className="w-full md:w-auto px-4 sm:px-5 py-3 min-h-[44px] rounded-xl bg-amber-400 hover:bg-amber-500 text-slate-950 font-black text-xs sm:text-sm shadow-lg transition cursor-pointer text-center"
             >
               ভাড়া পরিশোধ / পেমেন্ট দাবি জমা দিন
             </button>
@@ -306,14 +306,14 @@ export default function TenantPortalPage() {
         </div>
 
         {/* PAYMENT HISTORY & OFFICIAL RECEIPTS */}
-        <div className="bg-white rounded-3xl border border-slate-200 shadow-sm p-6 sm:p-8">
-          <div className="flex items-center justify-between mb-6 pb-3 border-b border-slate-100">
+        <div className="bg-white rounded-2xl sm:rounded-3xl border border-slate-200 shadow-sm p-4 sm:p-6 lg:p-8">
+          <div className="flex items-center justify-between mb-4 sm:mb-6 pb-3 border-b border-slate-100">
             <div>
-              <h3 className="text-xl font-black text-slate-900">
+              <h3 className="text-lg sm:text-xl font-black text-slate-900">
                 ভাড়া পরিশোধের ইতিহাস ও মানি রিসিট
               </h3>
               <p className="text-xs text-slate-500 mt-0.5">
-                যেকোনো রসিদের 'মানি রিসিট দেখুন' বাটনে ক্লিক করে প্রিন্ট বা সংরক্ষণ করতে পারেন
+                যেকোনো রসিদের &apos;প্রিন্ট রসিট&apos; বাটনে ক্লিক করে প্রিন্ট বা সংরক্ষণ করতে পারেন
               </p>
             </div>
           </div>
@@ -323,44 +323,44 @@ export default function TenantPortalPage() {
               এখনও কোনো পেমেন্ট রেকর্ড নেই।
             </div>
           ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-xs text-left">
+            <div className="overflow-x-auto -mx-4 sm:mx-0 px-4 sm:px-0">
+              <table className="w-full text-xs text-left min-w-[580px]">
                 <thead className="bg-slate-50 text-slate-700 font-bold border-b border-slate-200">
                   <tr>
-                    <th className="py-3 px-4">রসিদ নম্বর</th>
-                    <th className="py-3 px-4">ভাড়ার মাস</th>
-                    <th className="py-3 px-4">পরিশোধিত টাকা</th>
-                    <th className="py-3 px-4">মাধ্যম</th>
-                    <th className="py-3 px-4">ট্রানজেকশন আইডি</th>
-                    <th className="py-3 px-4">তারিখ</th>
-                    <th className="py-3 px-4 text-center">মানি রিসিট</th>
+                    <th className="py-3 px-3 sm:px-4">রসিদ নম্বর</th>
+                    <th className="py-3 px-3 sm:px-4">ভাড়ার মাস</th>
+                    <th className="py-3 px-3 sm:px-4">পরিশোধিত টাকা</th>
+                    <th className="py-3 px-3 sm:px-4">মাধ্যম</th>
+                    <th className="py-3 px-3 sm:px-4">ট্রানজেকশন আইডি</th>
+                    <th className="py-3 px-3 sm:px-4">তারিখ</th>
+                    <th className="py-3 px-3 sm:px-4 text-center">মানি রিসিট</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {payments.map((p) => (
                     <tr key={p.id} className="hover:bg-slate-50 transition">
-                      <td className="py-3 px-4 font-mono font-bold text-blue-900">
+                      <td className="py-3 px-3 sm:px-4 font-mono font-bold text-blue-900 whitespace-nowrap">
                         {p.receiptNo}
                       </td>
-                      <td className="py-3 px-4 font-bold text-slate-800">
+                      <td className="py-3 px-3 sm:px-4 font-bold text-slate-800 whitespace-nowrap">
                         {p.month}
                       </td>
-                      <td className="py-3 px-4 font-black text-emerald-700 text-sm">
+                      <td className="py-3 px-3 sm:px-4 font-black text-emerald-700 text-sm whitespace-nowrap">
                         {formatMoney(p.amount)}
                       </td>
-                      <td className="py-3 px-4 font-semibold text-slate-700">
+                      <td className="py-3 px-3 sm:px-4 font-semibold text-slate-700 whitespace-nowrap">
                         {p.method}
                       </td>
-                      <td className="py-3 px-4 font-mono text-slate-500">
+                      <td className="py-3 px-3 sm:px-4 font-mono text-slate-500 whitespace-nowrap">
                         {p.referenceNo || '—'}
                       </td>
-                      <td className="py-3 px-4 text-slate-600">
+                      <td className="py-3 px-3 sm:px-4 text-slate-600 whitespace-nowrap">
                         {new Date(p.paidOn).toLocaleDateString()}
                       </td>
-                      <td className="py-3 px-4 text-center">
+                      <td className="py-3 px-3 sm:px-4 text-center whitespace-nowrap">
                         <button
                           onClick={() => handleViewReceipt(p.receiptNo)}
-                          className="px-3 py-1.5 rounded-xl bg-blue-100 hover:bg-blue-200 text-blue-900 font-bold text-xs inline-flex items-center gap-1.5 transition cursor-pointer"
+                          className="px-3 py-1.5 rounded-xl bg-blue-100 hover:bg-blue-200 text-blue-900 font-bold text-xs inline-flex items-center gap-1.5 transition cursor-pointer min-h-[36px]"
                         >
                           <Printer className="w-3.5 h-3.5" />
                           <span>প্রিন্ট রসিট</span>

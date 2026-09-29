@@ -49,27 +49,31 @@ export default function LoginPage() {
     <div className="min-h-screen flex flex-col bg-slate-50 text-slate-900 font-sans">
       <Navbar />
 
-      <div className="flex-1 flex items-center justify-center px-4 py-8 sm:py-14">
+      <div className="flex-1 flex items-center justify-center px-3 sm:px-4 py-6 sm:py-14 w-full">
         <div className="w-full max-w-md bg-white rounded-2xl shadow-xl border border-slate-200 overflow-hidden">
           {/* Header */}
-          <div className="bg-[#1E3A8A] p-6 text-center text-white relative">
-            <Link
-              href="/"
-              className="absolute left-4 top-4 text-xs bg-white/15 hover:bg-white/25 text-white px-2.5 py-1.5 rounded-lg font-medium inline-flex items-center gap-1 transition"
-            >
-              <Home className="w-3.5 h-3.5" />
-              <span>মূল সাইট</span>
-            </Link>
-            <div className="w-12 h-12 rounded-2xl bg-white/10 flex items-center justify-center mx-auto mb-3 border border-white/20">
-              <ShieldCheck className="w-7 h-7 text-amber-300" />
+          <div className="bg-[#1E3A8A] p-5 sm:p-6 text-center text-white">
+            <div className="flex items-center justify-between mb-3">
+              <Link
+                href="/"
+                className="text-xs bg-white/15 hover:bg-white/25 text-white px-2.5 py-1.5 rounded-lg font-medium inline-flex items-center gap-1 transition min-h-[36px]"
+              >
+                <Home className="w-3.5 h-3.5" />
+                <span>মূল সাইট</span>
+              </Link>
+              <span className="text-[10px] text-amber-300 font-mono bg-blue-950/80 px-2.5 py-1 rounded-full border border-blue-400/30">
+                Admin Only
+              </span>
             </div>
-            <h2 className="text-xl sm:text-2xl font-black">অ্যাডমিন লগইন পোর্টাল</h2>
-            <p className="text-xs text-blue-200 mt-0.5 font-mono">Sayedi Tower • Admin Only</p>
+            <div className="w-12 h-12 rounded-2xl bg-white/10 flex items-center justify-center mx-auto mb-2.5 border border-white/20">
+              <ShieldCheck className="w-6 h-6 sm:w-7 sm:h-7 text-amber-300" />
+            </div>
+            <h2 className="text-lg sm:text-2xl font-black">অ্যাডমিন লগইন পোর্টাল</h2>
             <p className="text-xs text-blue-100/80 mt-1">শুধুমাত্র ভবনের অ্যাডমিন ও ব্যবস্থাপকের জন্য</p>
           </div>
 
           {/* Form */}
-          <form onSubmit={handleLogin} autoComplete="off" className="p-6 sm:p-8 space-y-4 sm:space-y-5">
+          <form onSubmit={handleLogin} autoComplete="off" className="p-5 sm:p-8 space-y-4 sm:space-y-5">
             {error && (
               <div className="p-3 text-xs font-semibold text-red-700 bg-red-50 border border-red-200 rounded-xl">
                 {error}

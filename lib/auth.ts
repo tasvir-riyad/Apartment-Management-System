@@ -1,6 +1,5 @@
 import jwt from 'jsonwebtoken';
 import { cookies } from 'next/headers';
-import prisma from './prisma';
 
 const JWT_SECRET = process.env.JWT_SECRET || 'sayedi_tower_jwt_secret_key_bangladesh_2026';
 const TOKEN_NAME = 'sayedi_token';

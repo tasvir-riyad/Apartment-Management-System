@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
 import { requireAdminSession } from '@/lib/auth';
+import { invalidateBootstrapCache } from '@/lib/cache';
 
 export async function POST(req: Request) {
   try {
@@ -64,6 +65,7 @@ export async function POST(req: Request) {
       },
     });
 
+    invalidateBootstrapCache();
     return NextResponse.json({
       success: true,
       message: `${targetFlats.length} টি ফ্ল্যাটে লিফট চার্জ সফলভাবে হালনাগাদ করা হয়েছে।`,

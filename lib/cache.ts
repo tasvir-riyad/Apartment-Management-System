@@ -3,7 +3,7 @@ let bootstrapCache: {
   timestamp: number;
 } | null = null;
 
-const CACHE_TTL_MS = 60 * 1000; // 60 seconds TTL
+const CACHE_TTL_MS = 300 * 1000; // 5 minutes TTL (explicitly invalidated on every write)
 
 export function getBootstrapCache() {
   if (!bootstrapCache) return null;

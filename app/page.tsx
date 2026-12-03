@@ -27,41 +27,51 @@ import { formatUnitLabel, isShopUnit, sortFlatsSerially } from '@/lib/units';
 export const revalidate = 0; // Fresh database data
 
 export default async function HomePage() {
-  const session = await getCurrentSession();
-
-  // Fetch all floors and their flats ordered by floor level and flat code
-  const floorsRaw = await prisma.floor.findMany({
-    where: {
-      isRooftop: false,
-    },
-    include: {
-      flats: {
-        orderBy: { code: 'asc' },
+  // Fetch session from JWT cookie and all floor/flat metadata in a single DB roundtrip
+  const [session, floorsRaw] = await Promise.all([
+    getCurrentSession(),
+    prisma.floor.findMany({
+      where: {
+        isRooftop: false,
       },
-    },
-    orderBy: {
-      level: 'asc',
-    },
-  });
+      select: {
+        id: true,
+        level: true,
+        labelBn: true,
+        labelEn: true,
+        hasParking: true,
+        flats: {
+          select: {
+            id: true,
+            code: true,
+            type: true,
+            status: true,
+            baseRent: true,
+            bedrooms: true,
+            bathrooms: true,
+          },
+          orderBy: { code: 'asc' },
+        },
+      },
+      orderBy: {
+        level: 'asc',
+      },
+    }),
+  ]);
 
   const floors = floorsRaw.map((fl) => ({
     ...fl,
     flats: sortFlatsSerially(fl.flats),
   }));
 
-  // Fetch total counts
-  const totalUnits = await prisma.flat.count();
-  const totalShopCount = await prisma.flat.count({ where: { type: 'SHOP' } });
-  const totalRentable = await prisma.flat.count({
-    where: { type: { not: 'OWNER' } },
-  });
+  // Compute all unit counts in memory from the already-fetched floors (eliminating 5 redundant DB roundtrips)
+  const allFlats = floors.flatMap((fl) => fl.flats);
+  const totalUnits = allFlats.length;
+  const totalShopCount = allFlats.filter((f) => f.type === 'SHOP').length;
+  const totalRentable = allFlats.filter((f) => f.type !== 'OWNER').length;
   const totalResidentialFlats = totalRentable - totalShopCount;
-  const occupiedCount = await prisma.flat.count({
-    where: { status: 'OCCUPIED' },
-  });
-  const vacantCount = await prisma.flat.count({
-    where: { status: 'VACANT', type: { not: 'OWNER' } },
-  });
+  const occupiedCount = allFlats.filter((f) => f.status === 'OCCUPIED').length;
+  const vacantCount = allFlats.filter((f) => f.status === 'VACANT' && f.type !== 'OWNER').length;
 
   return (
     <div className="min-h-screen flex flex-col bg-slate-50 text-slate-900 pb-24 md:pb-0 font-sans overflow-x-hidden w-full">

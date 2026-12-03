@@ -3,10 +3,17 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
+import dynamic from 'next/dynamic';
 import Navbar from '@/components/Navbar';
-import ReceiptModal from '@/components/ReceiptModal';
-import DocumentViewerModal, { AdminDocItem } from '@/components/admin/DocumentViewerModal';
-import RentDetailsModal from '@/components/admin/RentDetailsModal';
+import type { AdminDocItem } from '@/components/admin/DocumentViewerModal';
+
+const ReceiptModal = dynamic(() => import('@/components/ReceiptModal'), { ssr: false });
+const DocumentViewerModal = dynamic(() => import('@/components/admin/DocumentViewerModal'), {
+  ssr: false,
+});
+const RentDetailsModal = dynamic(() => import('@/components/admin/RentDetailsModal'), {
+  ssr: false,
+});
 import { useLanguage } from '@/contexts/LanguageContext';
 import {
   LayoutDashboard,
@@ -274,19 +281,6 @@ export default function AdminDashboardPage() {
         if (data.duesData) setDuesData(data.duesData);
         if (data.payments) setPayments(data.payments);
         if (data.tenants) setTenants(data.tenants);
-
-        try {
-          localStorage.setItem(
-            'sayedi_admin_cache',
-            JSON.stringify({
-              user: data.user,
-              floors: data.floors,
-              duesData: data.duesData,
-              payments: data.payments,
-              tenants: data.tenants,
-            })
-          );
-        } catch {}
       } catch (e) {
         console.error(e);
       } finally {
@@ -299,7 +293,7 @@ export default function AdminDashboardPage() {
 
   useEffect(() => {
     const timer = setTimeout(() => {
-      fetchData(true);
+      fetchData(false);
     }, 0);
     return () => clearTimeout(timer);
   }, [fetchData]);
@@ -3822,26 +3816,7 @@ export default function AdminDashboardPage() {
       {/* ========================================================================= */}
       {/* RECEIPT / INVOICE MODAL                                                   */}
       {/* ========================================================================= */}
-      <ReceiptModal
-        receipt={selectedReceipt}
-        onClose={() => setSelectedReceipt(null)}
-        contacts={[
-          { id: 'owner-1', label: 'মালিক • 01815826053', name: 'Sayedi Tower Owner', phone: '01815826053' },
-          { id: 'owner-2', label: 'অফিস • 01632443446', name: 'Sayedi Tower Office', phone: '01632443446' },
-          ...rentableFlats
-            .map((fl) => {
-              const t = getActiveTenantForFlat(fl);
-              if (!t?.phone) return null;
-              return {
-                id: fl.id,
-                label: `${formatUnitShort(fl, 'bn')} • ${t.fullNameBn}`,
-                name: t.fullNameBn,
-                phone: t.phone,
-              };
-            })
-            .filter((x): x is { id: string; label: string; name: string; phone: string } => Boolean(x)),
-        ]}
-      />
+      <ReceiptModal receipt={selectedReceipt} onClose={() => setSelectedReceipt(null)} />
     </div>
   );
 }

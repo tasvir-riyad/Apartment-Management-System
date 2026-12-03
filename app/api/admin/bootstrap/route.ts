@@ -47,21 +47,59 @@ export async function GET(req: Request) {
       uploadedAt: true,
     } as const;
 
-    // Fetch all administrative datasets concurrently in one roundtrip
+    // Fetch all administrative datasets concurrently in one roundtrip with minimal projection
     const [floors, flatSummaries, payments, tenants] = await Promise.all([
       // 1. Floors & Flats (Level 1 to Level 8 ascending)
       prisma.floor.findMany({
         orderBy: { level: 'asc' },
-        include: {
+        select: {
+          id: true,
+          level: true,
+          labelBn: true,
+          labelEn: true,
+          isRooftop: true,
+          hasParking: true,
           flats: {
             orderBy: { code: 'asc' },
-            include: {
+            select: {
+              id: true,
+              code: true,
+              type: true,
+              status: true,
+              baseRent: true,
+              liftFee: true,
+              currentBill: true,
+              parkingCharge: true,
+              manualDue: true,
+              pendingDueAlert: true,
+              pendingDueNote: true,
               leases: {
                 where: {
                   status: 'ACTIVE',
                   tenant: { isActive: true },
                 },
-                include: { tenant: true },
+                select: {
+                  id: true,
+                  status: true,
+                  securityDeposit: true,
+                  tenant: {
+                    select: {
+                      id: true,
+                      flatId: true,
+                      isActive: true,
+                      fullNameBn: true,
+                      fullNameEn: true,
+                      phone: true,
+                      altPhone: true,
+                      nationalId: true,
+                      occupation: true,
+                      permanentAddress: true,
+                      familyMembersCount: true,
+                      advanceAmount: true,
+                      moveInDate: true,
+                    },
+                  },
+                },
               },
               documents: {
                 orderBy: { uploadedAt: 'desc' },
@@ -75,39 +113,57 @@ export async function GET(req: Request) {
       // 2. High-speed Dues & Ledger Balance
       calculateAllFlatBalances(),
 
-      // 3. Payments ledger (full history for Rent Details & receipts)
+      // 3. Payments ledger (scalar projection only — avoids duplicating flat/tenant objects 500x)
       prisma.payment.findMany({
         where: { isDeleted: false },
         orderBy: [{ month: 'desc' }, { paidOn: 'desc' }],
-        take: 500,
-        include: {
-          flat: {
-            include: {
-              leases: {
-                where: { status: 'ACTIVE' },
-                include: { tenant: true },
-              },
-            },
-          },
-          receivedByUser: {
-            select: { username: true, email: true },
-          },
+        take: 300,
+        select: {
+          id: true,
+          flatId: true,
+          month: true,
+          amount: true,
+          paidOn: true,
+          method: true,
+          referenceNo: true,
+          receiptNo: true,
+          notes: true,
+          baseRent: true,
+          liftFee: true,
+          currentBill: true,
+          parkingCharge: true,
+          extraCharge: true,
+          extraChargeLabel: true,
+          previousDue: true,
+          totalPayable: true,
+          remainingAmount: true,
+          hasDate: true,
+          billingPeriod: true,
+          isDeleted: true,
         },
       }),
 
-      // 4. Tenants directory
+      // 4. Active Tenants directory
       prisma.tenant.findMany({
+        where: { isActive: true },
         orderBy: { moveInDate: 'desc' },
-        include: {
-          flat: {
-            include: { floor: true },
-          },
+        select: {
+          id: true,
+          flatId: true,
+          isActive: true,
+          fullNameBn: true,
+          fullNameEn: true,
+          phone: true,
+          altPhone: true,
+          nationalId: true,
+          occupation: true,
+          permanentAddress: true,
+          familyMembersCount: true,
+          advanceAmount: true,
+          moveInDate: true,
           leases: {
             where: { status: 'ACTIVE' },
-          },
-          documents: {
-            orderBy: { uploadedAt: 'desc' },
-            select: DOC_METADATA_SELECT,
+            select: { id: true, securityDeposit: true, status: true },
           },
         },
       }),

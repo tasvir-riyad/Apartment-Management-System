@@ -235,7 +235,15 @@ export default function ReceiptModal({
         : 'https://www.sayedi-tower.me';
     const receiptUrl = `${origin}/receipt/${receipt.receiptNo}`;
     const flatCodeDisplay = receipt.flatCode === 'SHOP' ? 'দোকান' : receipt.flatCode;
-    const otherChargesVal = liftVal + currentBillVal + parkingVal + extraVal;
+    const specificBillLines: string[] = [];
+    if (liftVal > 0) specificBillLines.push(`লিফট ফি: ${formatMoney(liftVal)}`);
+    if (currentBillVal > 0) specificBillLines.push(`কারেন্ট বিল: ${formatMoney(currentBillVal)}`);
+    if (parkingVal > 0) specificBillLines.push(`পার্কিং চার্জ: ${formatMoney(parkingVal)}`);
+    if (extraVal > 0) {
+      specificBillLines.push(
+        `${receipt.extraChargeLabel || 'অতিরিক্ত চার্জ'}: ${formatMoney(extraVal)}`
+      );
+    }
 
     return [
       'সাঈদী টাওয়ার(Sayedi Tower) – ভাড়ার রশিদ',
@@ -243,7 +251,7 @@ export default function ReceiptModal({
       `ফ্ল্যাট: ${flatCodeDisplay}`,
       `মাস: ${displayMonth}`,
       `বাড়ি ভাড়া: ${formatMoney(baseRentVal)}`,
-      `অন্যান্য: ${formatMoney(otherChargesVal)}`,
+      ...specificBillLines,
       `পূর্বের বকেয়া: ${formatMoney(prevDueVal)}`,
       `মোট: ${formatMoney(totalPayableVal)}`,
       `বকেয়া: ${formatMoney(balanceDueVal)}`,

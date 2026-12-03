@@ -1,5 +1,6 @@
 import jwt from 'jsonwebtoken';
 import { cookies } from 'next/headers';
+import { NextResponse } from 'next/server';
 
 const JWT_SECRET = process.env.JWT_SECRET || 'sayedi_tower_jwt_secret_key_bangladesh_2026';
 const TOKEN_NAME = 'sayedi_token';
@@ -59,4 +60,15 @@ export async function requireTenantSession(flatIdOrCode?: string): Promise<UserS
   }
 
   return session;
+}
+
+export function handleApiAuthError(error: unknown): NextResponse {
+  const message = error instanceof Error ? error.message : 'Internal server error';
+  if (message === 'UNAUTHORIZED' || message === 'UNAUTHORIZED_ADMIN') {
+    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  }
+  if (message === 'FORBIDDEN_FLAT_ACCESS') {
+    return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+  }
+  return NextResponse.json({ error: message }, { status: 500 });
 }

@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
-import { requireAdminSession } from '@/lib/auth';
+import { requireAdminSession, handleApiAuthError } from '@/lib/auth';
 import { invalidateBootstrapCache } from '@/lib/cache';
 
 export async function POST(req: Request) {
@@ -71,7 +71,7 @@ export async function POST(req: Request) {
       message: `${targetFlats.length} টি ফ্ল্যাটে লিফট চার্জ সফলভাবে হালনাগাদ করা হয়েছে।`,
       affectedCount: targetFlats.length,
     });
-  } catch (error: any) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
+  } catch (error: unknown) {
+    return handleApiAuthError(error);
   }
 }

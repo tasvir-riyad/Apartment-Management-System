@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
-import { getCurrentSession } from '@/lib/auth';
 import { amountInBengaliWords } from '@/lib/numbers';
+import { formatUnitLabel } from '@/lib/units';
 
 export async function GET(
   req: Request,
@@ -31,7 +31,7 @@ export async function GET(
       },
     });
 
-    if (!payment) {
+    if (!payment || payment.isDeleted) {
       return NextResponse.json({ error: 'রসিদ পাওয়া যায়নি (Receipt not found)' }, { status: 404 });
     }
 
@@ -57,26 +57,36 @@ export async function GET(
       }
     }
 
-    const baseRentPortion = meta?.baseRent ?? rentCharge?.rentAmount ?? payment.flat.baseRent;
-    const liftPortion = meta?.liftFee ?? rentCharge?.liftAmount ?? payment.flat.liftFee;
-    const extraCharge = meta?.extraCharge ?? 0;
-    const extraChargeLabel = meta?.extraChargeLabel || 'অতিরিক্ত সার্ভিস চার্জ';
-    const previousDue = meta?.previousDue ?? 0;
-    const totalPayable = meta?.totalPayable ?? (baseRentPortion + liftPortion + extraCharge + previousDue);
-    const balanceDue = meta?.balanceDue ?? Math.max(0, totalPayable - payment.amount);
+    const baseRentPortion = meta?.baseRent ?? payment.baseRent ?? rentCharge?.rentAmount ?? payment.flat.baseRent;
+    const liftPortion = meta?.liftFee ?? payment.liftFee ?? rentCharge?.liftAmount ?? payment.flat.liftFee;
+    const currentBill = meta?.currentBill ?? payment.currentBill ?? 0;
+    const parkingCharge = meta?.parkingCharge ?? payment.parkingCharge ?? 0;
+    const extraCharge = meta?.extraCharge ?? payment.extraCharge ?? 0;
+    const extraChargeLabel = meta?.extraChargeLabel || payment.extraChargeLabel || 'অতিরিক্ত সার্ভিস চার্জ';
+    const previousDue = meta?.previousDue ?? payment.previousDue ?? 0;
+    const totalPayable =
+      meta?.totalPayable ??
+      payment.totalPayable ??
+      baseRentPortion + liftPortion + currentBill + parkingCharge + extraCharge + previousDue;
+    const balanceDue = meta?.balanceDue ?? payment.remainingAmount ?? Math.max(0, totalPayable - payment.amount);
+    const hasDate = meta?.hasDate ?? payment.hasDate ?? true;
 
     const receiptData = {
       receiptNo: payment.receiptNo,
       flatCode: payment.flat.code,
+      flatType: payment.flat.type,
+      unitLabel: meta?.unitLabel || formatUnitLabel(payment.flat, 'bn'),
       floorEn: payment.flat.floor.labelEn,
       floorBn: payment.flat.floor.labelBn,
       tenantNameBn: meta?.tenantName || tenant?.fullNameBn || 'সম্মানিত ভাড়াটিয়া',
       tenantNameEn: tenant?.fullNameEn || 'Tenant',
       tenantPhone: meta?.tenantPhone || tenant?.phone || '',
+      moveInDate: tenant?.moveInDate || null,
       month: payment.month,
       paidOn: payment.paidOn,
       formattedDate: meta?.formattedDate || null,
-      billingPeriod: meta?.billingPeriod || payment.month,
+      hasDate,
+      billingPeriod: meta?.billingPeriod || payment.billingPeriod || payment.month,
       day: meta?.day || null,
       monthName: meta?.monthName || null,
       year: meta?.year || null,
@@ -87,6 +97,8 @@ export async function GET(
       amountInWordsBn: amountInBengaliWords(payment.amount),
       baseRentPortion,
       liftPortion,
+      currentBill,
+      parkingCharge,
       extraCharge,
       extraChargeLabel,
       previousDue,

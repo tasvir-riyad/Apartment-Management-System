@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
-import { requireAdminSession } from '@/lib/auth';
+import { requireAdminSession, handleApiAuthError } from '@/lib/auth';
 
 export async function GET() {
   try {
@@ -35,7 +35,7 @@ export async function POST(req: Request) {
     });
 
     return NextResponse.json({ success: true, notice });
-  } catch (error: any) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
+  } catch (error: unknown) {
+    return handleApiAuthError(error);
   }
 }

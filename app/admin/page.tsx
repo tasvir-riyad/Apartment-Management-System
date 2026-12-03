@@ -1,10 +1,12 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import Navbar from '@/components/Navbar';
 import ReceiptModal from '@/components/ReceiptModal';
+import DocumentViewerModal, { AdminDocItem } from '@/components/admin/DocumentViewerModal';
+import RentDetailsModal from '@/components/admin/RentDetailsModal';
 import { useLanguage } from '@/contexts/LanguageContext';
 import {
   LayoutDashboard,
@@ -22,55 +24,53 @@ import {
   ShieldCheck,
   Lock,
   FileText,
-  CheckSquare,
-  Square,
   Home,
-  LogOut,
-  CreditCard,
   UserCheck,
   UserX,
   FileBadge,
-  Sparkles,
   ArrowLeft,
-  Calendar,
-  AlertCircle,
+  Upload,
+  Eye,
+  Trash2,
+  Zap,
+  Car,
+  Send,
+  Search,
+  Wallet,
+  History,
+  Store,
 } from 'lucide-react';
 import WhatsAppIcon from '@/components/WhatsAppIcon';
+import {
+  BENGALI_MONTHS,
+  formatMonthLabelBn,
+  formatUnitLabel,
+  formatUnitShort,
+  isShopUnit,
+  normalizeWhatsAppPhone,
+  sortFlatsSerially,
+} from '@/lib/units';
+import { toBanglaDigits } from '@/lib/numbers';
 
-const BENGALI_MONTHS = [
-  'জানুয়ারি',
-  'ফেব্রুয়ারি',
-  'মার্চ',
-  'এপ্রিল',
-  'মে',
-  'জুন',
-  'জুলাই',
-  'আগস্ট',
-  'সেপ্টেম্বর',
-  'অক্টোবর',
-  'নভেম্বর',
-  'ডিসেম্বর',
-];
-
-const SERIAL_FLAT_ORDER = [
-  'A1', 'A2',
-  'B1', 'B2', 'B3',
-  'C1', 'C2', 'C3', 'C4',
-  'D1', 'D2', 'D3',
-  'E1', 'E2-E3',
-  'F1', 'F2', 'F3',
-  'G1', 'G2', 'G3'
-];
+const DOC_TYPE_LABELS: Record<string, string> = {
+  NID_FRONT: 'NID (সামনের অংশ)',
+  NID_BACK: 'NID (পিছনের অংশ)',
+  AGREEMENT: 'চুক্তিপত্র (Agreement)',
+  POLICE_VERIFICATION: 'পুলিশ ভেরিফিকেশন',
+  PHOTO: 'ভাড়াটিয়ার ছবি',
+  OTHER: 'অন্যান্য নথি',
+};
 
 export default function AdminDashboardPage() {
-  const { lang, t, formatMoney, formatNumber } = useLanguage();
+  const { formatMoney } = useLanguage();
   const router = useRouter();
 
   // Authentication & session
   const [currentUser, setCurrentUser] = useState<any>(null);
   const [loading, setLoading] = useState(true);
+  const [isRefreshing, setIsRefreshing] = useState(false);
 
-  // Active Tab (Clean 3-section layout as requested by User)
+  // Active Tab
   const [activeTab, setActiveTab] = useState<'dashboard' | 'building' | 'tenants'>('dashboard');
 
   // Data states
@@ -80,59 +80,71 @@ export default function AdminDashboardPage() {
   const [tenants, setTenants] = useState<any[]>([]);
   const [actionSuccess, setActionSuccess] = useState<string>('');
 
+  // Dashboard overdue filter & Tenants filters
+  const [overdueFilterMode, setOverdueFilterMode] = useState<'ALL' | 'CONFIRMED_DUE' | 'LEDGER_GAP'>('ALL');
+  const [tenantSearch, setTenantSearch] = useState<string>('');
+  const [tenantStatusFilter, setTenantStatusFilter] = useState<'ALL' | 'OCCUPIED' | 'VACANT' | 'DOCS'>('ALL');
+
   // Modals
   const [selectedReceipt, setSelectedReceipt] = useState<any>(null);
+  const [viewingDoc, setViewingDoc] = useState<{ doc: AdminDocItem; unitLabel: string } | null>(null);
 
-  // 1. Rent Edit Modal State
-  const [rentEditModalOpen, setRentEditModalOpen] = useState(false);
-  const [targetRentFlat, setTargetRentFlat] = useState<any>(null);
-  const [newBaseRent, setNewBaseRent] = useState<number>(0);
+  // 1. Unified Flat Charges Edit Modal (Base Rent, Lift Fee, Current Bill, Parking Charge)
+  const [chargeEditModalOpen, setChargeEditModalOpen] = useState(false);
+  const [targetChargeFlat, setTargetChargeFlat] = useState<any>(null);
+  const [chargeEditForm, setChargeEditForm] = useState({
+    baseRent: 0,
+    liftFee: 0,
+    currentBill: 0,
+    parkingCharge: 0,
+  });
 
-  // 2. Single Lift Fee Edit Modal
-  const [liftEditModalOpen, setLiftEditModalOpen] = useState(false);
-  const [targetLiftFlat, setTargetLiftFlat] = useState<any>(null);
-  const [singleLiftFee, setSingleLiftFee] = useState<number>(0);
-
-  // 3. Bulk Lift Fee (Dashboard Quick Control)
+  // 2. Bulk Lift Fee (Dashboard Quick Control)
   const [bulkLiftMode, setBulkLiftMode] = useState<'ALL' | 'SELECTED'>('ALL');
   const [bulkLiftAction, setBulkLiftAction] = useState<'SET' | 'ADD'>('SET');
   const [bulkLiftFee, setBulkLiftFee] = useState<number>(500);
   const [selectedLiftFlatIds, setSelectedLiftFlatIds] = useState<string[]>([]);
 
-  // 4. Extra / Hidden Charge (Dashboard Quick Control)
+  // 3. Extra / Hidden Charge (Dashboard Quick Control)
   const [extraChargeMode, setExtraChargeMode] = useState<'ALL' | 'SELECTED'>('ALL');
   const [extraChargeLabel, setExtraChargeLabel] = useState<string>('অতিরিক্ত সার্ভিস ও বিবিধ চার্জ');
   const [extraChargeAmount, setExtraChargeAmount] = useState<number>(500);
   const [selectedExtraFlatIds, setSelectedExtraFlatIds] = useState<string[]>([]);
 
-  // 5. Bill Report & Receipt Generator Modal
+  // 4. Invoice / Bill Report & Receipt Generator Modal
   const [billReportModalOpen, setBillReportModalOpen] = useState(false);
   const [billForm, setBillForm] = useState({
     flatId: '',
     tenantName: '',
     tenantPhone: '',
-    day: 17,
-    monthName: 'সেপ্টেম্বর',
-    year: 2026,
-    billingMonth: '2026-09',
+    day: '' as string, // Optional date!
+    monthName: BENGALI_MONTHS[new Date().getMonth()] || 'ডিসেম্বর',
+    year: new Date().getFullYear(),
+    billingMonth: `${new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, '0')}`,
     baseRent: 0,
     liftFee: 0,
+    currentBill: 0,
+    parkingCharge: 0,
     extraCharge: 0,
     extraChargeLabel: 'অতিরিক্ত সার্ভিস ও বিবিধ চার্জ',
     applyExtraToAll: false,
     previousDue: 0,
-    paidAmount: 0,
+    paidAmount: '' as string,
     paymentMethod: 'CASH',
     referenceNo: '',
     adminNote: '',
+    addRemainingToDue: true,
   });
 
-  // 6. Due Clearance Modal (Clear all or partial)
-  const [dueClearModalOpen, setDueClearModalOpen] = useState(false);
+  // 5. Manual বকেয়া & Payment Manager Modal
+  const [dueModalOpen, setDueModalOpen] = useState(false);
   const [targetDueFlat, setTargetDueFlat] = useState<any>(null);
-  const [dueClearAction, setDueClearAction] = useState<'CLEAR_ALL' | 'PARTIAL'>('CLEAR_ALL');
-  const [partialPayAmount, setPartialPayAmount] = useState<number>(0);
-  const [dueClearNote, setDueClearNote] = useState<string>('');
+  const [dueAction, setDueAction] = useState<'ADD' | 'SET' | 'CLEAR_ALL' | 'PARTIAL'>('ADD');
+  const [dueAmountInput, setDueAmountInput] = useState<number>(0);
+  const [dueNoteInput, setDueNoteInput] = useState<string>('');
+
+  // 6. Rent Details Modal (Building View -> History from Move-in Date to Present)
+  const [rentDetailsFlat, setRentDetailsFlat] = useState<any>(null);
 
   // 7. Tenant Edit & NID Details Modal
   const [tenantEditModalOpen, setTenantEditModalOpen] = useState(false);
@@ -140,6 +152,7 @@ export default function AdminDashboardPage() {
     tenantId: '',
     flatId: '',
     flatCode: '',
+    flatLabel: '',
     fullNameBn: '',
     fullNameEn: '',
     phone: '',
@@ -153,12 +166,20 @@ export default function AdminDashboardPage() {
     isActive: true,
   });
 
-  // 8. Secure "উঠা / নামা" Double Confirmation Modal
+  // 8. Tenant Document Upload Modal (For every flat, any file format)
+  const [docUploadModalOpen, setDocUploadModalOpen] = useState(false);
+  const [docUploadTarget, setDocUploadTarget] = useState<{ flat: any; tenant: any } | null>(null);
+  const [docUploadFile, setDocUploadFile] = useState<File | null>(null);
+  const [docUploadType, setDocUploadType] = useState<string>('NID_FRONT');
+  const [docUploadNote, setDocUploadNote] = useState<string>('');
+  const [isUploadingDoc, setIsUploadingDoc] = useState(false);
+
+  // 9. Secure "উঠা / নামা" Double Confirmation Modal
   const [occupancyConfirmModalOpen, setOccupancyConfirmModalOpen] = useState(false);
   const [targetTenantForOccupancy, setTargetTenantForOccupancy] = useState<any>(null);
   const [newOccupancyState, setNewOccupancyState] = useState<boolean>(true);
 
-  // 9. Admin Password Verification Modal for Confirming Any Changes
+  // 10. Admin Password Verification Modal
   const [passwordModalOpen, setPasswordModalOpen] = useState(false);
   const [confirmPasswordInput, setConfirmPasswordInput] = useState('');
   const [passwordVerificationError, setPasswordVerificationError] = useState('');
@@ -168,6 +189,11 @@ export default function AdminDashboardPage() {
     description: string;
     execute: () => Promise<void>;
   } | null>(null);
+
+  const showToast = (msg: string) => {
+    setActionSuccess(msg);
+    setTimeout(() => setActionSuccess(''), 6000);
+  };
 
   const triggerActionWithPasswordConfirmation = (
     title: string,
@@ -199,7 +225,9 @@ export default function AdminDashboardPage() {
       const data = await res.json();
 
       if (!res.ok || !data.success) {
-        setPasswordVerificationError(data.error || 'ভুল পাসওয়ার্ড! সঠিক পাসওয়ার্ড দিয়ে নিশ্চিত করুন।');
+        setPasswordVerificationError(
+          data.error || 'ভুল পাসওয়ার্ড! সঠিক পাসওয়ার্ড দিয়ে নিশ্চিত করুন।'
+        );
         setIsVerifyingPassword(false);
         return;
       }
@@ -211,145 +239,328 @@ export default function AdminDashboardPage() {
         setConfirmPasswordInput('');
         await actionToRun();
       }
-    } catch (err: any) {
+    } catch {
       setPasswordVerificationError('সার্ভারে যোগাযোগ করা সম্ভব হয়নি');
     } finally {
       setIsVerifyingPassword(false);
     }
   };
 
-  // Load administrative data via the high-speed consolidated bootstrap endpoint
-  const fetchData = async (forceRefresh = false) => {
-    try {
-      const res = await fetch(`/api/admin/bootstrap${forceRefresh ? '?refresh=true' : ''}`);
-      if (res.status === 401 || res.status === 403) {
-        router.push('/login');
-        return;
-      }
-
-      const data = await res.json();
-      if (!data.success) {
-        router.push('/login');
-        return;
-      }
-
-      setCurrentUser(data.user);
-      if (data.floors) setFloors(data.floors);
-      if (data.duesData) setDuesData(data.duesData);
-      if (data.payments) setPayments(data.payments);
-      if (data.tenants) setTenants(data.tenants);
-
-      // Cache locally for instantaneous subsequent rendering
+  // Load administrative data via consolidated bootstrap endpoint
+  const fetchData = useCallback(
+    async (forceRefresh = false) => {
+      if (forceRefresh) setIsRefreshing(true);
       try {
-        localStorage.setItem('sayedi_admin_cache', JSON.stringify({
-          user: data.user,
-          floors: data.floors,
-          duesData: data.duesData,
-          payments: data.payments,
-          tenants: data.tenants,
-        }));
-      } catch (err) {}
-    } catch (e) {
-      console.error(e);
-    } finally {
-      setLoading(false);
-    }
-  };
+        const res = await fetch(`/api/admin/bootstrap${forceRefresh ? '?refresh=true' : ''}`);
+        if (res.status === 401 || res.status === 403) {
+          try {
+            localStorage.removeItem('sayedi_admin_cache');
+          } catch {}
+          router.push('/login');
+          return;
+        }
+
+        const data = await res.json();
+        if (!data.success) {
+          try {
+            localStorage.removeItem('sayedi_admin_cache');
+          } catch {}
+          router.push('/login');
+          return;
+        }
+
+        setCurrentUser(data.user);
+        if (data.floors) setFloors(data.floors);
+        if (data.duesData) setDuesData(data.duesData);
+        if (data.payments) setPayments(data.payments);
+        if (data.tenants) setTenants(data.tenants);
+
+        try {
+          localStorage.setItem(
+            'sayedi_admin_cache',
+            JSON.stringify({
+              user: data.user,
+              floors: data.floors,
+              duesData: data.duesData,
+              payments: data.payments,
+              tenants: data.tenants,
+            })
+          );
+        } catch {}
+      } catch (e) {
+        console.error(e);
+      } finally {
+        setLoading(false);
+        setIsRefreshing(false);
+      }
+    },
+    [router]
+  );
 
   useEffect(() => {
-    // Instantaneous optimistic cache hydration
-    try {
-      const cached = localStorage.getItem('sayedi_admin_cache');
-      if (cached) {
-        const parsed = JSON.parse(cached);
-        if (parsed.user) setCurrentUser(parsed.user);
-        if (parsed.floors) setFloors(parsed.floors);
-        if (parsed.duesData) setDuesData(parsed.duesData);
-        if (parsed.payments) setPayments(parsed.payments);
-        if (parsed.tenants) setTenants(parsed.tenants);
-        setLoading(false);
+    const timer = setTimeout(() => {
+      fetchData(true);
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [fetchData]);
+
+  // Reorganized Floors: strictly Level 1 to Level 8 ascending, flats serially ordered
+  const orderedFloors = useMemo(() => {
+    return [...floors]
+      .filter((fl) => fl.level >= 1 && fl.level <= 8)
+      .sort((a, b) => a.level - b.level)
+      .map((fl) => ({
+        ...fl,
+        flats: sortFlatsSerially(fl.flats || []),
+      }));
+  }, [floors]);
+
+  const allFlats = useMemo(
+    () => orderedFloors.flatMap((floor) => (floor.flats || []).map((f: any) => ({ ...f, floor }))),
+    [orderedFloors]
+  );
+
+  const serialFlats = useMemo(() => sortFlatsSerially(allFlats), [allFlats]);
+  const rentableFlats = useMemo(() => serialFlats.filter((f) => f.type !== 'OWNER'), [serialFlats]);
+
+  // Helper to resolve active tenant for any flat
+  const getActiveTenantForFlat = useCallback(
+    (flat: any) => {
+      const fromLease = flat.leases?.find((l: any) => l.status === 'ACTIVE' && l.tenant?.isActive)?.tenant;
+      if (fromLease) return fromLease;
+      return tenants.find((t: any) => t.flatId === flat.id && t.isActive) || null;
+    },
+    [tenants]
+  );
+
+  // Keep RentDetailsModal flat synchronized with latest fetched flat
+  const liveRentDetailsFlat = useMemo(() => {
+    if (!rentDetailsFlat) return null;
+    return allFlats.find((f) => f.id === rentDetailsFlat.id) || rentDetailsFlat;
+  }, [rentDetailsFlat, allFlats]);
+
+  // Dashboard Metrics (Strictly excluding "খালি (To Let)" units from প্রত্যাশিত পূর্ণ মাসিক ভাড়া!)
+  const dashboardStats = useMemo(() => {
+    let occupiedCount = 0;
+    let vacantCount = 0;
+    let shopCount = 0;
+    let occupiedExpectedRent = 0;
+    let occupiedBaseRentOnly = 0;
+    let occupiedLiftTotal = 0;
+    let fullCapacityRent = 0;
+    let totalDue = 0;
+    let dueAlertCount = 0;
+
+    for (const flat of rentableFlats) {
+      if (isShopUnit(flat)) shopCount++;
+      const activeTenant = getActiveTenantForFlat(flat);
+      const isOccupied = Boolean(activeTenant);
+      const flatMonthly = Number(flat.baseRent || 0) + Number(flat.liftFee || 0);
+      fullCapacityRent += flatMonthly;
+
+      if (isOccupied) {
+        occupiedCount++;
+        occupiedExpectedRent += flatMonthly;
+        occupiedBaseRentOnly += Number(flat.baseRent || 0);
+        occupiedLiftTotal += Number(flat.liftFee || 0);
+      } else {
+        vacantCount++;
       }
-    } catch (err) {}
 
-    fetchData();
-  }, []);
+      const dueItem = duesData?.flats?.find((df: any) => df.flatId === flat.id);
+      const dueVal = Number(dueItem?.totalDue ?? flat.manualDue ?? 0);
+      totalDue += dueVal;
+      if (Number(flat.pendingDueAlert || 0) > 0) dueAlertCount++;
+    }
 
-  // All flats flattened & sorted serially (A1 to G3)
-  const allFlats = floors.flatMap((floor) => floor.flats || []);
-  const serialFlats = [...allFlats].sort((a, b) => {
-    const idxA = SERIAL_FLAT_ORDER.indexOf(a.code);
-    const idxB = SERIAL_FLAT_ORDER.indexOf(b.code);
-    if (idxA !== -1 && idxB !== -1) return idxA - idxB;
-    if (idxA !== -1) return -1;
-    if (idxB !== -1) return 1;
-    return a.code.localeCompare(b.code);
-  });
+    return {
+      totalUnits: allFlats.length,
+      rentableCount: rentableFlats.length,
+      shopCount,
+      occupiedCount,
+      vacantCount,
+      occupiedExpectedRent,
+      occupiedBaseRentOnly,
+      occupiedLiftTotal,
+      fullCapacityRent,
+      totalDue: Math.max(totalDue, duesData?.summary?.totalDueOverall || 0),
+      dueAlertCount,
+    };
+  }, [allFlats, rentableFlats, duesData, getActiveTenantForFlat]);
 
-  const rentableFlats = allFlats.filter((f) => f.type !== 'OWNER');
+  // Units/tenants overdue for MORE THAN 2 MONTHS (tracked cleanly from current cycle 2026-12 onward, or confirmed manual due > 2 months)
+  const overdueMoreThanTwoMonths = useMemo(() => {
+    const LEDGER_TRACKING_START = '2026-12';
+    const now = new Date();
+    const curYear = now.getFullYear();
+    const curMonth = now.getMonth() + 1;
+    const currentMonthStr = `${curYear}-${String(curMonth).padStart(2, '0')}`;
 
-  // Total collected & total due calculations
-  const totalDueOverall = duesData?.summary?.totalDueOverall || 0;
-  const totalPaidOverall = duesData?.summary?.totalPaidOverall || 0;
-  const highDueFlats = duesData?.flats?.filter((f: any) => f.isOverdueThreshold) || [];
+    const items: {
+      flat: any;
+      tenant: any;
+      dueAmount: number;
+      monthlyRate: number;
+      unpaidMonths: string[];
+      unpaidMonthLabels: string[];
+      overdueMonthsCount: number;
+      kind: 'CONFIRMED_DUE' | 'LEDGER_GAP';
+    }[] = [];
 
-  // Handler: Save Base Rent (immediately live on website)
-  const handleSaveBaseRent = async (e: React.FormEvent) => {
+    for (const flat of rentableFlats) {
+      const activeTenant = getActiveTenantForFlat(flat);
+      const dueItem = duesData?.flats?.find((df: any) => df.flatId === flat.id);
+      const dueAmount = Number(flat.manualDue ?? dueItem?.totalDue ?? 0);
+      const monthlyRate =
+        Number(flat.baseRent || 0) +
+        Number(flat.liftFee || 0) +
+        Number(flat.currentBill || 0) +
+        Number(flat.parkingCharge || 0);
+
+      const unpaidMonths: string[] = [];
+      if (activeTenant?.moveInDate) {
+        const d = new Date(activeTenant.moveInDate);
+        if (!isNaN(d.getTime())) {
+          const moveInMonthStr = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+          const startMonthStr =
+            moveInMonthStr > LEDGER_TRACKING_START ? moveInMonthStr : LEDGER_TRACKING_START;
+
+          if (startMonthStr <= currentMonthStr) {
+            const flatPayments = payments.filter((p) => p.flatId === flat.id && !p.isDeleted);
+            const [startY, startM] = startMonthStr.split('-').map(Number);
+            let y = startY;
+            let m = startM;
+            let guard = 0;
+            while ((y < curYear || (y === curYear && m <= curMonth)) && guard < 48) {
+              const mStr = `${y}-${String(m).padStart(2, '0')}`;
+              const monthPays = flatPayments.filter((p) => p.month === mStr);
+              const hasRemaining = monthPays.some((mp) => Number(mp.remainingAmount ?? 0) > 0);
+              if (monthPays.length === 0 || hasRemaining) {
+                unpaidMonths.push(mStr);
+              }
+              m++;
+              if (m > 12) {
+                m = 1;
+                y++;
+              }
+              guard++;
+            }
+          }
+        }
+      }
+
+      const equivalentDueMonths =
+        dueAmount > 0 && monthlyRate > 0 ? Math.floor(dueAmount / monthlyRate) + (dueAmount % monthlyRate > 0 ? 1 : 0) : 0;
+      const dueExceedsTwoMonthsRent = dueAmount > 0 && monthlyRate > 0 && dueAmount > monthlyRate * 2;
+      const overdueMonthsCount = Math.max(unpaidMonths.length, equivalentDueMonths);
+
+      const qualifiesConfirmedDue = dueAmount > 0 && (dueExceedsTwoMonthsRent || unpaidMonths.length > 2);
+      const qualifiesLedgerGap = Boolean(activeTenant) && unpaidMonths.length > 2;
+
+      if (!qualifiesConfirmedDue && !qualifiesLedgerGap) continue;
+
+      items.push({
+        flat,
+        tenant: activeTenant,
+        dueAmount,
+        monthlyRate,
+        unpaidMonths,
+        unpaidMonthLabels: unpaidMonths.map((ms) => formatMonthLabelBn(ms)),
+        overdueMonthsCount,
+        kind: dueAmount > 0 ? 'CONFIRMED_DUE' : 'LEDGER_GAP',
+      });
+    }
+
+    return items.sort((a, b) => {
+      if (b.dueAmount !== a.dueAmount) return b.dueAmount - a.dueAmount;
+      return b.overdueMonthsCount - a.overdueMonthsCount;
+    });
+  }, [rentableFlats, duesData, payments, getActiveTenantForFlat]);
+
+  const filteredOverdueList = useMemo(() => {
+    if (overdueFilterMode === 'ALL') return overdueMoreThanTwoMonths;
+    return overdueMoreThanTwoMonths.filter((item) => item.kind === overdueFilterMode);
+  }, [overdueMoreThanTwoMonths, overdueFilterMode]);
+
+  const handleSendOverdueReminder = (item: {
+    flat: any;
+    tenant: any;
+    dueAmount: number;
+    unpaidMonthLabels: string[];
+    overdueMonthsCount: number;
+  }) => {
+    const unitLabel = formatUnitLabel(item.flat, 'bn');
+    const waPhone = normalizeWhatsAppPhone(item.tenant?.phone);
+    const monthsPreview =
+      item.unpaidMonthLabels.length > 0
+        ? item.unpaidMonthLabels.slice(0, 6).join(', ')
+        : `${toBanglaDigits(item.overdueMonthsCount)} মাস`;
+    const msg = [
+      `🏢 *সাঈদী টাওয়ার — বকেয়া ভাড়া পরিশোধের অনুরোধ*`,
+      `ইউনিট: *${unitLabel}*`,
+      `সম্মানিত ভাড়াটিয়া: *${item.tenant?.fullNameBn || 'বাসিন্দা'}*`,
+      `অপরিশোধিত সময়কাল: *${toBanglaDigits(item.overdueMonthsCount)} মাস* (${monthsPreview})`,
+      ...(item.dueAmount > 0 ? [`মোট বকেয়া: *${formatMoney(item.dueAmount)}*`] : []),
+      ``,
+      `অনুগ্রহ করে দ্রুত আপনার বকেয়া ভাড়া পরিশোধ করার জন্য অনুরোধ করা যাচ্ছে।`,
+      `সাঈদী টাওয়ার প্রশাসন • 01632-443446`,
+    ].join('\n');
+    const waUrl = waPhone
+      ? `https://api.whatsapp.com/send?phone=${waPhone}&text=${encodeURIComponent(msg)}`
+      : `https://api.whatsapp.com/send?text=${encodeURIComponent(msg)}`;
+    window.open(waUrl, '_blank', 'noopener,noreferrer');
+  };
+
+  // Helper: Get latest payment for a flat (for direct Send to Mobile button)
+  const getLatestPaymentForFlat = (flatId: string) => {
+    return payments.find((p) => p.flatId === flatId && !p.isDeleted) || null;
+  };
+
+  // Handler: Open Unified Charges Edit Modal
+  const openChargeEditModal = (flat: any) => {
+    setTargetChargeFlat(flat);
+    setChargeEditForm({
+      baseRent: Number(flat.baseRent || 0),
+      liftFee: Number(flat.liftFee || 0),
+      currentBill: Number(flat.currentBill || 0),
+      parkingCharge: Number(flat.parkingCharge || 0),
+    });
+    setChargeEditModalOpen(true);
+  };
+
+  const handleSaveUnitCharges = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!targetRentFlat) return;
+    if (!targetChargeFlat) return;
+    const unitTitle = formatUnitLabel(targetChargeFlat, 'bn');
 
     triggerActionWithPasswordConfirmation(
-      'মূল ভাড়া পরিবর্তন নিশ্চিতকরণ',
-      `ফ্ল্যাট ${targetRentFlat.code} এর মূল ভাড়া ৳${Number(newBaseRent).toLocaleString('en-IN')} এ নির্ধারণ করতে অ্যাডমিন পাসওয়ার্ড দিন।`,
+      'ভাড়া ও চার্জ পরিবর্তন নিশ্চিতকরণ',
+      `${unitTitle} এর মূল ভাড়া (৳${Number(chargeEditForm.baseRent).toLocaleString('en-IN')}), লিফট ফি, কারেন্ট বিল ও পার্কিং চার্জ হালনাগাদ করতে অ্যাডমিন পাসওয়ার্ড দিন।`,
       async () => {
         try {
           const res = await fetch('/api/flats', {
             method: 'PUT',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ id: targetRentFlat.id, baseRent: Number(newBaseRent) }),
+            body: JSON.stringify({
+              id: targetChargeFlat.id,
+              baseRent: Number(chargeEditForm.baseRent),
+              liftFee: Number(chargeEditForm.liftFee),
+              currentBill: Number(chargeEditForm.currentBill),
+              parkingCharge: Number(chargeEditForm.parkingCharge),
+            }),
           });
           const data = await res.json();
           if (res.ok) {
-            setRentEditModalOpen(false);
-            setActionSuccess(
-              `ফ্ল্যাট ${targetRentFlat.code} এর মূল ভাড়া ৳${Number(newBaseRent).toLocaleString('en-IN')} এ সফলভাবে হালনাগাদ করা হয়েছে এবং মূল ওয়েবসাইটে সঙ্গে সঙ্গে পরিবর্তিত হয়েছে।`
+            setChargeEditModalOpen(false);
+            showToast(
+              `${unitTitle} এর ভাড়া ও চার্জসমূহ সফলভাবে হালনাগাদ হয়েছে এবং মূল ওয়েবসাইটে প্রকাশিত হয়েছে।`
             );
-            fetchData();
-            setTimeout(() => setActionSuccess(''), 6000);
+            await fetchData(true);
           } else {
-            alert(data.error || 'ভাড়া পরিবর্তন ব্যর্থ হয়েছে');
+            alert(data.error || 'চার্জ পরিবর্তন ব্যর্থ হয়েছে');
           }
-        } catch (e) {
+        } catch {
           alert('সার্ভারে যোগাযোগ করা সম্ভব হয়নি');
-        }
-      }
-    );
-  };
-
-  // Handler: Save Single Lift Fee
-  const handleSaveSingleLiftFee = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!targetLiftFlat) return;
-
-    triggerActionWithPasswordConfirmation(
-      'একক লিফট ফি পরিবর্তন নিশ্চিতকরণ',
-      `ফ্ল্যাট ${targetLiftFlat.code} এর লিফট ফি ৳${Number(singleLiftFee).toLocaleString('en-IN')} নির্ধারণ করতে অ্যাডমিন পাসওয়ার্ড দিন।`,
-      async () => {
-        try {
-          const res = await fetch(`/api/flats/${targetLiftFlat.id}/lift-fee`, {
-            method: 'PATCH',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ liftFee: Number(singleLiftFee) }),
-          });
-          if (res.ok) {
-            setLiftEditModalOpen(false);
-            setActionSuccess(`ফ্ল্যাট ${targetLiftFlat.code} এর লিফট ফি ৳${Number(singleLiftFee).toLocaleString('en-IN')} নির্ধারণ করা হয়েছে।`);
-            fetchData();
-            setTimeout(() => setActionSuccess(''), 5000);
-          } else {
-            alert('লিফট ফি সংরক্ষণ করা যায়নি');
-          }
-        } catch (e) {
-          alert('ত্রুটি হয়েছে');
         }
       }
     );
@@ -359,7 +570,7 @@ export default function AdminDashboardPage() {
   const handleApplyLiftFee = async (e: React.FormEvent) => {
     e.preventDefault();
     if (bulkLiftMode === 'SELECTED' && selectedLiftFlatIds.length === 0) {
-      alert('অনুগ্রহ করে অন্তত একটি ফ্ল্যাট নির্বাচন করুন');
+      alert('অনুগ্রহ করে অন্তত একটি ইউনিট নির্বাচন করুন');
       return;
     }
 
@@ -381,13 +592,12 @@ export default function AdminDashboardPage() {
           const data = await res.json();
           if (res.ok) {
             setSelectedLiftFlatIds([]);
-            setActionSuccess(data.message);
-            fetchData();
-            setTimeout(() => setActionSuccess(''), 6000);
+            showToast(data.message);
+            await fetchData(true);
           } else {
             alert(data.error || 'লিফট চার্জ প্রয়োগ ব্যর্থ হয়েছে');
           }
-        } catch (e) {
+        } catch {
           alert('সার্ভারে সংযোগে ত্রুটি');
         }
       }
@@ -398,7 +608,7 @@ export default function AdminDashboardPage() {
   const handleApplyExtraCharge = async (e: React.FormEvent) => {
     e.preventDefault();
     if (extraChargeMode === 'SELECTED' && selectedExtraFlatIds.length === 0) {
-      alert('অনুগ্রহ করে অন্তত একটি ফ্ল্যাট নির্বাচন করুন');
+      alert('অনুগ্রহ করে অন্তত একটি ইউনিট নির্বাচন করুন');
       return;
     }
 
@@ -421,101 +631,120 @@ export default function AdminDashboardPage() {
           const data = await res.json();
           if (res.ok) {
             setSelectedExtraFlatIds([]);
-            setActionSuccess(data.message);
-            fetchData();
-            setTimeout(() => setActionSuccess(''), 6000);
+            showToast(data.message);
+            await fetchData(true);
           } else {
             alert(data.error || 'অতিরিক্ত চার্জ প্রয়োগ ব্যর্থ হয়েছে');
           }
-        } catch (e) {
+        } catch {
           alert('সার্ভারে সংযোগে ত্রুটি');
         }
       }
     );
   };
 
-  // Handler: Open Bill Report Modal for a specific flat
+  // Handler: Open Invoice / Bill Report Modal (Auto-fills from Tenants & NID + Building View charges!)
   const openBillReportModal = (flat?: any) => {
-    const target = flat || serialFlats.find((f: any) => f.type !== 'OWNER') || serialFlats[0];
+    const target = flat || rentableFlats[0];
     if (!target) return;
 
-    const activeTenant = target.leases?.[0]?.tenant || tenants.find((t: any) => t.flatId === target.id && t.isActive);
+    const activeTenant = getActiveTenantForFlat(target);
     const existingDueItem = duesData?.flats?.find((df: any) => df.flatId === target.id);
-    // Previous due defaults to existing due or 0, manually changeable
-    const currentDue = existingDueItem?.totalDue || 0;
+    const currentDue = Number(target.manualDue ?? existingDueItem?.totalDue ?? 0);
 
     const now = new Date();
-    const todayDay = now.getDate();
     const monthIdx = now.getMonth();
-    const todayMonthName = BENGALI_MONTHS[monthIdx] || 'সেপ্টেম্বর';
+    const todayMonthName = BENGALI_MONTHS[monthIdx] || 'ডিসেম্বর';
     const todayYear = now.getFullYear();
     const monthStr = `${todayYear}-${String(monthIdx + 1).padStart(2, '0')}`;
 
-    const base = target.baseRent || 0;
-    const lift = target.liftFee || 0;
-    const total = base + lift + currentDue;
+    const base = Number(target.baseRent || 0);
+    const lift = Number(target.liftFee || 0);
+    const currBill = Number(target.currentBill || 0);
+    const parkCharge = Number(target.parkingCharge || 0);
+    const total = base + lift + currBill + parkCharge + currentDue;
 
     setBillForm({
       flatId: target.id,
-      tenantName: activeTenant?.fullNameBn || '',
+      tenantName: activeTenant?.fullNameBn || activeTenant?.fullNameEn || '',
       tenantPhone: activeTenant?.phone || '',
-      day: todayDay,
+      day: String(now.getDate()),
       monthName: todayMonthName,
       year: todayYear,
       billingMonth: monthStr,
       baseRent: base,
       liftFee: lift,
+      currentBill: currBill,
+      parkingCharge: parkCharge,
       extraCharge: 0,
       extraChargeLabel: 'অতিরিক্ত সার্ভিস ও বিবিধ চার্জ',
       applyExtraToAll: false,
       previousDue: currentDue,
-      paidAmount: total,
+      paidAmount: String(total),
       paymentMethod: 'CASH',
       referenceNo: '',
       adminNote: '',
+      addRemainingToDue: true,
     });
     setBillReportModalOpen(true);
   };
 
-  // Handler: Flat change inside bill report modal
+  // Handler: Flat change inside Invoice modal (auto-populates Tenants & NID details)
   const handleBillFlatChange = (newFlatId: string) => {
     const target = allFlats.find((f: any) => f.id === newFlatId);
     if (!target) return;
 
-    const activeTenant = target.leases?.[0]?.tenant || tenants.find((t: any) => t.flatId === target.id && t.isActive);
+    const activeTenant = getActiveTenantForFlat(target);
     const existingDueItem = duesData?.flats?.find((df: any) => df.flatId === target.id);
-    const currentDue = existingDueItem?.totalDue || 0;
+    const currentDue = Number(target.manualDue ?? existingDueItem?.totalDue ?? 0);
 
-    const base = target.baseRent || 0;
-    const lift = target.liftFee || 0;
-    const total = base + lift + billForm.extraCharge + currentDue;
+    const base = Number(target.baseRent || 0);
+    const lift = Number(target.liftFee || 0);
+    const currBill = Number(target.currentBill || 0);
+    const parkCharge = Number(target.parkingCharge || 0);
+    const total = base + lift + currBill + parkCharge + Number(billForm.extraCharge || 0) + currentDue;
 
     setBillForm((prev) => ({
       ...prev,
       flatId: target.id,
-      tenantName: activeTenant?.fullNameBn || '',
+      tenantName: activeTenant?.fullNameBn || activeTenant?.fullNameEn || '',
       tenantPhone: activeTenant?.phone || '',
       baseRent: base,
       liftFee: lift,
+      currentBill: currBill,
+      parkingCharge: parkCharge,
       previousDue: currentDue,
-      paidAmount: total,
+      paidAmount: String(total),
     }));
   };
 
-  // Handler: Submit Bill & Generate Receipt
+  // Handler: Submit Invoice & Generate Receipt
   const handleGenerateCustomBillAndReceipt = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (billForm.paidAmount === '' || isNaN(Number(billForm.paidAmount))) {
+      alert('প্রাপ্ত / পরিশোধিত টাকার পরিমাণ দেওয়া বাধ্যতামূলক');
+      return;
+    }
+
     const targetFlat = serialFlats.find((f: any) => f.id === billForm.flatId);
+    const unitTitle = formatUnitLabel(targetFlat, 'bn');
+    const mIdx = Math.max(0, BENGALI_MONTHS.indexOf(billForm.monthName));
+    const derivedBillingMonth = `${billForm.year}-${String(mIdx + 1).padStart(2, '0')}`;
 
     triggerActionWithPasswordConfirmation(
-      'বিল ও অফিসিয়াল রিসিট তৈরি নিশ্চিতকরণ',
-      `ফ্ল্যাট ${targetFlat?.code || ''} এর জন্য ৳${Number(billForm.paidAmount).toLocaleString('en-IN')} জমার অফিসিয়াল রিসিট অনুমোদনে অ্যাডমিন পাসওয়ার্ড দিন।`,
+      'ইনভয়েস ও অফিসিয়াল রিসিট তৈরি নিশ্চিতকরণ',
+      `${unitTitle} এর জন্য ৳${Number(billForm.paidAmount).toLocaleString('en-IN')} জমার অফিসিয়াল ইনভয়েস ও রিসিট অনুমোদনে অ্যাডমিন পাসওয়ার্ড দিন।`,
       async () => {
         try {
           const res = await fetch('/api/bills/generate-receipt', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(billForm),
+            body: JSON.stringify({
+              ...billForm,
+              day: billForm.day ? Number(billForm.day) : null,
+              billingMonth: derivedBillingMonth,
+              paidAmount: Number(billForm.paidAmount),
+            }),
           });
           const data = await res.json();
           if (res.ok) {
@@ -529,64 +758,106 @@ export default function AdminDashboardPage() {
                 setSelectedReceipt(receiptJson.receipt);
               }
             }
-            setActionSuccess(`বিল রিপোর্ট ও অফিসিয়াল মানি রিসিট সফলভাবে তৈরি হয়েছে! রসিদ নং: ${data.receiptNo}`);
-            fetchData();
-            setTimeout(() => setActionSuccess(''), 6000);
+            showToast(
+              data.dueAlertMessage
+                ? `${data.message} ⚠️ ${data.dueAlertMessage}`
+                : `ইনভয়েস ও মানি রিসিট সফলভাবে তৈরি হয়েছে! রসিদ নং: ${data.receiptNo}`
+            );
+            await fetchData(true);
           } else {
             alert(data.error || 'রসিদ তৈরিতে সমস্যা হয়েছে');
           }
-        } catch (e) {
+        } catch {
           alert('সার্ভারে যোগাযোগ করা যায়নি');
         }
       }
     );
   };
 
-  // Handler: Open Due Clear Modal
-  const openDueClearModal = (flat: any) => {
+  // Handler: Open Manual বকেয়া Modal
+  const openDueModal = (flat: any) => {
     const existingDueItem = duesData?.flats?.find((df: any) => df.flatId === flat.id);
-    const currentDue = existingDueItem?.totalDue || 0;
+    const currentDue = Number(flat.manualDue ?? existingDueItem?.totalDue ?? 0);
+    const alertAmt = Number(flat.pendingDueAlert || 0);
 
     setTargetDueFlat(flat);
-    setDueClearAction('CLEAR_ALL');
-    setPartialPayAmount(currentDue);
-    setDueClearNote('');
-    setDueClearModalOpen(true);
+    setDueAction(alertAmt > 0 && currentDue === 0 ? 'ADD' : currentDue > 0 ? 'PARTIAL' : 'ADD');
+    setDueAmountInput(alertAmt > 0 && currentDue === 0 ? alertAmt : currentDue);
+    setDueNoteInput('');
+    setDueModalOpen(true);
   };
 
-  // Handler: Submit Due Clear
-  const handleDueClearSubmit = async (e: React.FormEvent) => {
+  const handleDueSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!targetDueFlat) return;
+    const unitTitle = formatUnitLabel(targetDueFlat, 'bn');
 
-    const actionText = dueClearAction === 'CLEAR_ALL' ? 'সম্পূর্ণ বকেয়া পরিশোধ' : `আংশিক ৳${Number(partialPayAmount).toLocaleString('en-IN')} পরিশোধ`;
+    const actionLabels: Record<string, string> = {
+      ADD: `বকেয়াতে ৳${Number(dueAmountInput).toLocaleString('en-IN')} যোগ`,
+      SET: `বকেয়া ম্যানুয়ালি ৳${Number(dueAmountInput).toLocaleString('en-IN')} নির্ধারণ`,
+      CLEAR_ALL: 'সম্পূর্ণ বকেয়া পরিশোধ (Clear All)',
+      PARTIAL: `বকেয়া থেকে ৳${Number(dueAmountInput).toLocaleString('en-IN')} পরিশোধ`,
+    };
 
     triggerActionWithPasswordConfirmation(
-      'বকেয়া সমন্বয় ও ক্যাশ পরিশোধ নিশ্চিতকরণ',
-      `ফ্ল্যাট ${targetDueFlat.code} এর ${actionText} নিশ্চিত করতে অ্যাডমিন পাসওয়ার্ড দিন।`,
+      'বকেয়া ব্যবস্থাপনা নিশ্চিতকরণ',
+      `${unitTitle} এর ${actionLabels[dueAction]} নিশ্চিত করতে অ্যাডমিন পাসওয়ার্ড দিন।`,
       async () => {
         try {
-          const res = await fetch('/api/dues/clear', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              flatId: targetDueFlat.id,
-              action: dueClearAction,
-              amount: dueClearAction === 'PARTIAL' ? Number(partialPayAmount) : undefined,
-              note: dueClearNote,
-            }),
-          });
+          let res: Response;
+          if (dueAction === 'CLEAR_ALL' || dueAction === 'PARTIAL') {
+            res = await fetch('/api/dues/clear', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                flatId: targetDueFlat.id,
+                action: dueAction,
+                amount: dueAction === 'PARTIAL' ? Number(dueAmountInput) : undefined,
+                note: dueNoteInput,
+              }),
+            });
+          } else {
+            res = await fetch('/api/dues/manual', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                flatId: targetDueFlat.id,
+                action: dueAction,
+                amount: Number(dueAmountInput),
+                note: dueNoteInput,
+              }),
+            });
+          }
+
           const data = await res.json();
           if (res.ok) {
-            setDueClearModalOpen(false);
-            setActionSuccess(data.message);
-            fetchData();
-            setTimeout(() => setActionSuccess(''), 5000);
+            setDueModalOpen(false);
+            showToast(data.message);
+            await fetchData(true);
           } else {
-            alert(data.error || 'বকেয়া পরিশোধ ব্যর্থ হয়েছে');
+            alert(data.error || 'বকেয়া আপডেট ব্যর্থ হয়েছে');
           }
-        } catch (e) {
+        } catch {
           alert('সার্ভারে সমস্যা হয়েছে');
+        }
+      }
+    );
+  };
+
+  const handleDismissDueAlert = (flat: any) => {
+    triggerActionWithPasswordConfirmation(
+      'বকেয়া নোটিশ নিষ্পত্তি',
+      `${formatUnitLabel(flat, 'bn')} এর অবশিষ্ট বকেয়া নোটিশটি বন্ধ করতে অ্যাডমিন পাসওয়ার্ড দিন।`,
+      async () => {
+        const res = await fetch('/api/dues/manual', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ flatId: flat.id, action: 'DISMISS_ALERT' }),
+        });
+        const data = await res.json();
+        if (res.ok) {
+          showToast(data.message);
+          await fetchData(true);
         }
       }
     );
@@ -595,14 +866,19 @@ export default function AdminDashboardPage() {
   // Handler: Open Tenant Edit Modal
   const openTenantEditModal = (flat: any) => {
     const activeLease = flat.leases?.find((l: any) => l.status === 'ACTIVE' && l.tenant?.isActive);
-    const existingTenant = activeLease?.tenant || tenants.find((t: any) => t.flatId === flat.id && t.isActive);
-    const existingAdvance = activeLease?.securityDeposit ?? existingTenant?.leases?.[0]?.securityDeposit;
+    const existingTenant =
+      activeLease?.tenant || tenants.find((t: any) => t.flatId === flat.id && t.isActive);
+    const existingAdvance =
+      existingTenant?.advanceAmount ??
+      activeLease?.securityDeposit ??
+      existingTenant?.leases?.[0]?.securityDeposit;
 
     if (existingTenant && existingTenant.isActive) {
       setTenantEditForm({
         tenantId: existingTenant.id,
         flatId: flat.id,
         flatCode: flat.code,
+        flatLabel: formatUnitLabel(flat, 'bn'),
         fullNameBn: existingTenant.fullNameBn || '',
         fullNameEn: existingTenant.fullNameEn || '',
         phone: existingTenant.phone || '',
@@ -611,16 +887,21 @@ export default function AdminDashboardPage() {
         occupation: existingTenant.occupation || '',
         permanentAddress: existingTenant.permanentAddress || '',
         familyMembersCount: existingTenant.familyMembersCount || 1,
-        advanceAmount: existingAdvance !== undefined && existingAdvance !== null && existingAdvance !== 0 ? String(existingAdvance) : (existingAdvance === 0 ? '0' : ''),
-        moveInDate: existingTenant.moveInDate ? new Date(existingTenant.moveInDate).toISOString().slice(0, 10) : new Date().toISOString().slice(0, 10),
+        advanceAmount:
+          existingAdvance !== undefined && existingAdvance !== null
+            ? String(existingAdvance)
+            : '',
+        moveInDate: existingTenant.moveInDate
+          ? new Date(existingTenant.moveInDate).toISOString().slice(0, 10)
+          : new Date().toISOString().slice(0, 10),
         isActive: true,
       });
     } else {
-      // Vacant flat: All fields completely blank ready for new tenant info
       setTenantEditForm({
         tenantId: '',
         flatId: flat.id,
         flatCode: flat.code,
+        flatLabel: formatUnitLabel(flat, 'bn'),
         fullNameBn: '',
         fullNameEn: '',
         phone: '',
@@ -643,7 +924,7 @@ export default function AdminDashboardPage() {
 
     triggerActionWithPasswordConfirmation(
       'ভাড়াটিয়া ও এনআইডি তথ্য সংরক্ষণ নিশ্চিতকরণ',
-      `ফ্ল্যাট ${tenantEditForm.flatCode} এর ভাড়াটিয়া ও এনআইডি বিবরণ সংরক্ষণ করতে অ্যাডমিন পাসওয়ার্ড দিন।`,
+      `${tenantEditForm.flatLabel || tenantEditForm.flatCode} এর ভাড়াটিয়া, অগ্রিম জামানত, ওঠার তারিখ ও এনআইডি বিবরণ সংরক্ষণ করতে অ্যাডমিন পাসওয়ার্ড দিন।`,
       async () => {
         try {
           const res = await fetch('/api/tenants', {
@@ -654,13 +935,84 @@ export default function AdminDashboardPage() {
           const data = await res.json();
           if (res.ok) {
             setTenantEditModalOpen(false);
-            setActionSuccess(`ফ্ল্যাট ${tenantEditForm.flatCode} এর ভাড়াটিয়া ও এনআইডি তথ্য সফলভাবে সংরক্ষিত হয়েছে।`);
-            fetchData();
-            setTimeout(() => setActionSuccess(''), 5000);
+            showToast(
+              `${tenantEditForm.flatLabel || tenantEditForm.flatCode} এর ভাড়াটিয়া ও এনআইডি তথ্য স্থায়ীভাবে সংরক্ষিত হয়েছে।`
+            );
+            await fetchData(true);
           } else {
             alert(data.error || 'ভাড়াটিয়ার তথ্য সংরক্ষণ ব্যর্থ হয়েছে');
           }
-        } catch (e) {
+        } catch {
+          alert('সার্ভারে সমস্যা হয়েছে');
+        }
+      }
+    );
+  };
+
+  // Handler: Upload Tenant Document (Any format, saved safely in DB, Admin-only view)
+  const openDocUploadModal = (flat: any, tenant: any) => {
+    setDocUploadTarget({ flat, tenant });
+    setDocUploadFile(null);
+    setDocUploadType('NID_FRONT');
+    setDocUploadNote('');
+    setDocUploadModalOpen(true);
+  };
+
+  const handleUploadDocumentSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!docUploadTarget || !docUploadFile) {
+      alert('অনুগ্রহ করে আপলোডের জন্য একটি ফাইল নির্বাচন করুন');
+      return;
+    }
+
+    setIsUploadingDoc(true);
+    try {
+      const formData = new FormData();
+      formData.append('file', docUploadFile);
+      formData.append('flatId', docUploadTarget.flat.id);
+      if (docUploadTarget.tenant?.id) {
+        formData.append('tenantId', docUploadTarget.tenant.id);
+      }
+      formData.append('type', docUploadType);
+      if (docUploadNote.trim()) {
+        formData.append('reviewNote', docUploadNote.trim());
+      }
+
+      const res = await fetch('/api/documents', {
+        method: 'POST',
+        body: formData,
+      });
+      const data = await res.json();
+      if (res.ok) {
+        setDocUploadModalOpen(false);
+        setDocUploadFile(null);
+        showToast(data.message || 'নথি সফলভাবে নিরাপদভাবে সংরক্ষিত হয়েছে।');
+        await fetchData(true);
+      } else {
+        alert(data.error || 'নথি আপলোড ব্যর্থ হয়েছে');
+      }
+    } catch {
+      alert('ফাইল আপলোডের সময় সার্ভারে সমস্যা হয়েছে');
+    } finally {
+      setIsUploadingDoc(false);
+    }
+  };
+
+  const handleDeleteDocument = (doc: AdminDocItem, unitLabel: string) => {
+    triggerActionWithPasswordConfirmation(
+      'সংযুক্ত নথি অপসারণ নিশ্চিতকরণ',
+      `${unitLabel} এর নথি "${doc.fileName}" স্থায়ীভাবে মুছে ফেলতে অ্যাডমিন পাসওয়ার্ড দিন।`,
+      async () => {
+        try {
+          const res = await fetch(`/api/documents/${doc.id}`, { method: 'DELETE' });
+          const data = await res.json();
+          if (res.ok) {
+            showToast(data.message || 'নথি মুছে ফেলা হয়েছে।');
+            await fetchData(true);
+          } else {
+            alert(data.error || 'নথি মোছা যায়নি');
+          }
+        } catch {
           alert('সার্ভারে সমস্যা হয়েছে');
         }
       }
@@ -669,78 +1021,74 @@ export default function AdminDashboardPage() {
 
   // Handler: Trigger Double Confirmation for "উঠা / নামা"
   const requestOccupancyChange = (tenant: any, newStatus: boolean, flat?: any) => {
-    const resolvedTenant = flat ? { ...tenant, flatId: tenant?.flatId || flat.id, flatCode: flat.code, flat } : tenant;
+    const resolvedTenant = flat
+      ? { ...tenant, flatId: tenant?.flatId || flat.id, flatCode: flat.code, flat }
+      : tenant;
     setTargetTenantForOccupancy(resolvedTenant);
     setNewOccupancyState(newStatus);
     setOccupancyConfirmModalOpen(true);
   };
 
-  // Handler: Execute confirmed occupancy change
   const executeOccupancyChange = async () => {
     if (!targetTenantForOccupancy) return;
 
     const isVacating = !newOccupancyState;
-    const flatCode = targetTenantForOccupancy.flat?.code || targetTenantForOccupancy.flatCode || '';
-    const actionTitle = isVacating ? 'ভাড়াটিয়া নামা ও তথ্য অপসারণ নিশ্চিতকরণ' : 'ভাড়াটিয়া উঠা নিশ্চিতকরণ';
-    const actionDesc = isVacating
-      ? `ফ্ল্যাট ${flatCode} এর পূর্ববর্তী ভাড়াটিয়ার সংরক্ষিত তথ্য ও অগ্রিম জামানত সম্পূর্ণ মুছে ফ্ল্যাটটি খালি (VACANT) করতে অ্যাডমিন পাসওয়ার্ড দিন।`
-      : `ফ্ল্যাট ${flatCode} এর ভাড়াটিয়ার স্ট্যাটাস 'উঠা (বর্তমান)' সক্রিয় করতে অ্যাডমিন পাসওয়ার্ড দিন।`;
-
-    triggerActionWithPasswordConfirmation(
-      actionTitle,
-      actionDesc,
-      async () => {
-        try {
-          if (!newOccupancyState) {
-            // Admin clicked "নামা" (Vacate): Send DELETE request to completely remove stored tenant data
-            const res = await fetch('/api/tenants', {
-              method: 'DELETE',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({
-                tenantId: targetTenantForOccupancy.id,
-                flatId: targetTenantForOccupancy.flatId,
-              }),
-            });
-            const data = await res.json();
-            if (res.ok) {
-              setOccupancyConfirmModalOpen(false);
-              setActionSuccess(
-                `ফ্ল্যাট ${targetTenantForOccupancy.flat?.code || targetTenantForOccupancy.flatCode || ''} এর পূর্ববর্তী ভাড়াটিয়ার সংরক্ষিত সমস্ত তথ্য মুছে ফেলা হয়েছে এবং ফ্ল্যাটটি খালি করা হয়েছে। এখন নতুন ভাড়াটিয়ার তথ্য হালনাগাদ করা যাবে।`
-              );
-              fetchData();
-              setTimeout(() => setActionSuccess(''), 6000);
-            } else {
-              alert(data.error || 'স্ট্যাটাস পরিবর্তন ব্যর্থ হয়েছে');
-            }
-          } else {
-            // "উঠা" (Re-occupy)
-            const res = await fetch('/api/tenants', {
-              method: 'PUT',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({
-                tenantId: targetTenantForOccupancy.id,
-                flatId: targetTenantForOccupancy.flatId,
-                isActive: true,
-                moveInDate: new Date().toISOString(),
-              }),
-            });
-            const data = await res.json();
-            if (res.ok) {
-              setOccupancyConfirmModalOpen(false);
-              setActionSuccess(
-                `ফ্ল্যাট ${targetTenantForOccupancy.flat?.code || targetTenantForOccupancy.flatCode || ''} এর ভাড়াটিয়ার স্ট্যাটাস সফলভাবে 'উঠা (বর্তমান)' হিসেবে সক্রিয় করা হয়েছে।`
-              );
-              fetchData();
-              setTimeout(() => setActionSuccess(''), 6000);
-            } else {
-              alert(data.error || 'স্ট্যাটাস পরিবর্তন ব্যর্থ হয়েছে');
-            }
-          }
-        } catch (e) {
-          alert('সার্ভারে সমস্যা হয়েছে');
-        }
-      }
+    const flatLabel = formatUnitLabel(
+      targetTenantForOccupancy.flat || { code: targetTenantForOccupancy.flatCode },
+      'bn'
     );
+    const actionTitle = isVacating
+      ? 'ভাড়াটিয়া নামা ও তথ্য অপসারণ নিশ্চিতকরণ'
+      : 'ভাড়াটিয়া উঠা নিশ্চিতকরণ';
+    const actionDesc = isVacating
+      ? `${flatLabel} এর পূর্ববর্তী ভাড়াটিয়ার সংরক্ষিত তথ্য, নথি ও অগ্রিম জামানত সম্পূর্ণ মুছে খালি (VACANT) করতে অ্যাডমিন পাসওয়ার্ড দিন।`
+      : `${flatLabel} এর ভাড়াটিয়ার স্ট্যাটাস 'উঠা (বর্তমান)' সক্রিয় করতে অ্যাডমিন পাসওয়ার্ড দিন।`;
+
+    triggerActionWithPasswordConfirmation(actionTitle, actionDesc, async () => {
+      try {
+        if (!newOccupancyState) {
+          const res = await fetch('/api/tenants', {
+            method: 'DELETE',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              tenantId: targetTenantForOccupancy.id,
+              flatId: targetTenantForOccupancy.flatId,
+            }),
+          });
+          const data = await res.json();
+          if (res.ok) {
+            setOccupancyConfirmModalOpen(false);
+            showToast(
+              `${flatLabel} এর পূর্ববর্তী ভাড়াটিয়ার সংরক্ষিত তথ্য মুছে ফেলা হয়েছে এবং ইউনিটটি খালি করা হয়েছে।`
+            );
+            await fetchData(true);
+          } else {
+            alert(data.error || 'স্ট্যাটাস পরিবর্তন ব্যর্থ হয়েছে');
+          }
+        } else {
+          const res = await fetch('/api/tenants', {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              tenantId: targetTenantForOccupancy.id,
+              flatId: targetTenantForOccupancy.flatId,
+              isActive: true,
+              moveInDate: new Date().toISOString(),
+            }),
+          });
+          const data = await res.json();
+          if (res.ok) {
+            setOccupancyConfirmModalOpen(false);
+            showToast(`${flatLabel} এর ভাড়াটিয়ার স্ট্যাটাস 'উঠা (বর্তমান)' হিসেবে সক্রিয় হয়েছে।`);
+            await fetchData(true);
+          } else {
+            alert(data.error || 'স্ট্যাটাস পরিবর্তন ব্যর্থ হয়েছে');
+          }
+        }
+      } catch {
+        alert('সার্ভারে সমস্যা হয়েছে');
+      }
+    });
   };
 
   // Handler: View Receipt
@@ -750,10 +1098,37 @@ export default function AdminDashboardPage() {
       const data = await res.json();
       if (data.success) {
         setSelectedReceipt(data.receipt);
+      } else {
+        alert('রসিদ খুঁজে পাওয়া যায়নি');
       }
-    } catch (e) {
+    } catch {
       alert('রসিদ খুঁজে পাওয়া যায়নি');
     }
+  };
+
+  // Handler: Quick Send Latest Invoice directly to Flat's Added Mobile Number
+  const handleQuickSendFlatInvoice = async (flat: any) => {
+    const activeTenant = getActiveTenantForFlat(flat);
+    const latestPayment = getLatestPaymentForFlat(flat.id);
+
+    if (latestPayment) {
+      try {
+        const res = await fetch(`/api/receipts/${latestPayment.receiptNo}`);
+        const data = await res.json();
+        if (data.success) {
+          // Ensure latest phone from Tenants & NID is pre-filled if missing on receipt
+          setSelectedReceipt({
+            ...data.receipt,
+            tenantPhone: data.receipt.tenantPhone || activeTenant?.phone || '',
+            tenantNameBn: data.receipt.tenantNameBn || activeTenant?.fullNameBn || '',
+          });
+          return;
+        }
+      } catch {}
+    }
+
+    // No previous receipt yet — open Invoice modal pre-filled to generate & send
+    openBillReportModal(flat);
   };
 
   if (loading) {
@@ -766,51 +1141,62 @@ export default function AdminDashboardPage() {
   }
 
   return (
-    <div className="min-h-screen bg-slate-100 flex flex-col text-slate-900 font-sans">
+    <div className="min-h-screen bg-slate-100 flex flex-col text-slate-900 font-sans safe-pb">
       <Navbar user={currentUser} />
 
       {/* Top Header & Smooth Back Navigation Bar */}
       <div className="bg-white border-b border-slate-200 px-3 sm:px-8 py-3 shadow-xs">
-        <div className="max-w-7xl mx-auto flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4">
-          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+        <div className="max-w-7xl mx-auto flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-4">
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0">
             <Link
               href="/"
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 hover:text-slate-950 font-bold text-xs transition border border-slate-300 min-h-[36px] shrink-0"
+              className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 hover:text-slate-950 font-bold text-xs transition border border-slate-300 min-h-[38px] shrink-0"
               title="মূল পাবলিক ওয়েবসাইটে ফিরে যান"
             >
               <ArrowLeft className="w-3.5 h-3.5 text-blue-900" />
-              <span>মূল ওয়েবসাইট</span>
+              <span className="hidden xs:inline">মূল ওয়েবসাইট</span>
+              <span className="xs:hidden">হোম</span>
             </Link>
             <div className="h-6 w-px bg-slate-200 hidden sm:block"></div>
             <div className="min-w-0">
               <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap">
-                <span className="px-2 py-0.5 rounded bg-blue-900 text-white font-bold text-[10px] sm:text-[11px]">
+                <span className="px-2 py-0.5 rounded bg-blue-900 text-white font-bold text-[10px] sm:text-[11px] shrink-0">
                   অ্যাডমিন প্যানেল
                 </span>
                 <h2 className="text-sm sm:text-base lg:text-lg font-black text-slate-900 truncate">
                   সাঈদী টাওয়ার — প্রশাসনিক ও হিসাব কন্ট্রোল
                 </h2>
               </div>
-              <p className="text-[11px] sm:text-xs text-slate-500 truncate hidden xs:block">
-                লোহাগাড়া, চট্টগ্রাম • ৭ তলা বিশিষ্ট আধুনিক আবাসিক ভবন (২০ ইউনিট)
+              <p className="text-[11px] sm:text-xs text-slate-500 truncate hidden sm:block">
+                লোহাগাড়া, চট্টগ্রাম • লেভেল ১ থেকে ৮ ({toBanglaDigits(dashboardStats.totalUnits)} ইউনিট • ফ্ল্যাট ও দোকান)
               </p>
             </div>
           </div>
 
-          {/* Quick Universal Buttons */}
           <div className="flex items-center gap-2 self-stretch sm:self-auto">
             <button
+              type="button"
+              onClick={() => fetchData(true)}
+              disabled={isRefreshing}
+              className="inline-flex items-center justify-center gap-1.5 px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold rounded-xl border border-slate-300 transition cursor-pointer min-h-[42px] min-w-[42px]"
+              title="সর্বশেষ ডাটা রিফ্রেশ করুন"
+            >
+              <RefreshCw className={`w-4 h-4 text-blue-900 ${isRefreshing ? 'animate-spin' : ''}`} />
+              <span className="hidden md:inline">রিফ্রেশ</span>
+            </button>
+            <button
               onClick={() => openBillReportModal()}
-              className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 px-3 sm:px-3.5 py-2 bg-amber-500 hover:bg-amber-600 text-slate-950 text-xs font-black rounded-xl transition shadow-xs cursor-pointer min-h-[40px]"
+              className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 px-3 sm:px-3.5 py-2 bg-amber-500 hover:bg-amber-600 text-slate-950 text-xs font-black rounded-xl transition shadow-xs cursor-pointer min-h-[42px]"
             >
               <FileText className="w-4 h-4" />
-              <span>বিল রিপোর্ট ও রসিদ তৈরি</span>
+              <span>ভাড়ার রশিদ তৈরি</span>
             </button>
             <Link
               href="/"
-              className="inline-flex items-center justify-center gap-1.5 px-3 py-2 bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold rounded-xl transition shadow-xs min-h-[40px]"
+              className="inline-flex items-center justify-center gap-1.5 px-3 py-2 bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold rounded-xl transition shadow-xs min-h-[42px] min-w-[42px]"
+              aria-label="হোমপেজ দেখুন"
             >
-              <Home className="w-3.5 h-3.5 text-amber-300" />
+              <Home className="w-4 h-4 text-amber-300" />
               <span className="hidden sm:inline">হোমপেজ দেখুন</span>
             </Link>
           </div>
@@ -826,80 +1212,130 @@ export default function AdminDashboardPage() {
       )}
 
       {/* Clean 3-Tab Navigation Bar */}
-      <div className="bg-white border-b border-slate-200 sticky top-14 sm:top-16 z-40 shadow-xs">
-        <div className="max-w-7xl mx-auto px-4 sm:px-8 flex overflow-x-auto gap-2 py-2.5 text-xs font-bold scrollbar-none">
+      <div className="bg-white border-b border-slate-200 sticky top-16 z-40 shadow-xs">
+        <div className="max-w-7xl mx-auto px-3 sm:px-8 flex overflow-x-auto gap-1.5 sm:gap-2 py-2 text-xs font-bold scrollbar-none">
           <button
             onClick={() => setActiveTab('dashboard')}
-            className={`px-4 py-2.5 rounded-xl flex items-center gap-2 whitespace-nowrap transition cursor-pointer min-h-[42px] ${
+            className={`px-3 sm:px-4 py-2.5 rounded-xl flex items-center justify-center gap-1.5 sm:gap-2 whitespace-nowrap transition cursor-pointer min-h-[42px] flex-1 sm:flex-initial shrink-0 ${
               activeTab === 'dashboard'
                 ? 'bg-blue-900 text-white shadow-sm'
                 : 'text-slate-600 hover:bg-slate-100'
             }`}
           >
-            <LayoutDashboard className="w-4 h-4 text-amber-400" />
-            <span>১. ড্যাশবোর্ড ও কুইক কন্ট্রোল (Dashboard)</span>
+            <LayoutDashboard className="w-4 h-4 text-amber-400 shrink-0" />
+            <span className="sm:hidden">১. ড্যাশবোর্ড</span>
+            <span className="hidden sm:inline">১. ড্যাশবোর্ড ও কুইক কন্ট্রোল (Dashboard)</span>
           </button>
 
           <button
             onClick={() => setActiveTab('building')}
-            className={`px-4 py-2.5 rounded-xl flex items-center gap-2 whitespace-nowrap transition cursor-pointer min-h-[42px] ${
+            className={`px-3 sm:px-4 py-2.5 rounded-xl flex items-center justify-center gap-1.5 sm:gap-2 whitespace-nowrap transition cursor-pointer min-h-[42px] flex-1 sm:flex-initial shrink-0 ${
               activeTab === 'building'
                 ? 'bg-blue-900 text-white shadow-sm'
                 : 'text-slate-600 hover:bg-slate-100'
             }`}
           >
-            <Building className="w-4 h-4 text-emerald-400" />
-            <span>২. বিল্ডিং ভিউ — তলাভিত্তিক (Building View)</span>
+            <Building className="w-4 h-4 text-emerald-400 shrink-0" />
+            <span className="sm:hidden">২. বিল্ডিং ভিউ</span>
+            <span className="hidden sm:inline">২. বিল্ডিং ভিউ — Level 1 থেকে Level 8</span>
           </button>
 
           <button
             onClick={() => setActiveTab('tenants')}
-            className={`px-4 py-2.5 rounded-xl flex items-center gap-2 whitespace-nowrap transition cursor-pointer min-h-[42px] ${
+            className={`px-3 sm:px-4 py-2.5 rounded-xl flex items-center justify-center gap-1.5 sm:gap-2 whitespace-nowrap transition cursor-pointer min-h-[42px] flex-1 sm:flex-initial shrink-0 ${
               activeTab === 'tenants'
                 ? 'bg-blue-900 text-white shadow-sm'
                 : 'text-slate-600 hover:bg-slate-100'
             }`}
           >
-            <Users className="w-4 h-4 text-cyan-400" />
-            <span>৩. ভাড়াটিয়া তালিকা ও নথি (Tenants & NID)</span>
+            <Users className="w-4 h-4 text-cyan-400 shrink-0" />
+            <span className="sm:hidden">৩. ভাড়াটিয়া ও নথি</span>
+            <span className="hidden sm:inline">৩. ভাড়াটিয়া ও নথি (Tenants &amp; NID • Level 1–8)</span>
           </button>
         </div>
       </div>
 
       {/* Main Content Area */}
-      <main className="max-w-7xl mx-auto px-4 sm:px-8 py-6 sm:py-8 w-full flex-1">
+      <main className="max-w-7xl mx-auto px-3 sm:px-8 py-4 sm:py-8 w-full flex-1">
         {/* ========================================================================= */}
-        {/* TAB 1: ড্যাশবোর্ড ও কুইক কন্ট্রোল (DASHBOARD & QUICK CONTROLS)           */}
+        {/* TAB 1: ড্যাশবোর্ড ও কুইক কন্ট্রোল (REORGANIZED DASHBOARD)                 */}
         {/* ========================================================================= */}
         {activeTab === 'dashboard' && (
           <div className="space-y-6 sm:space-y-8">
-            {/* Top Stat Cards */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-xs">
-                <span className="text-xs font-bold text-slate-500 block">মোট ফ্ল্যাট সংখ্যা</span>
-                <span className="text-2xl sm:text-3xl font-black text-slate-900 mt-1 block">
-                  ২০ টি ইউনিট
-                </span>
-                <span className="text-xs text-blue-800 mt-1 block font-medium">
-                  ১৯ ভাড়াযোগ্য + ১ মালিকের ইউনিট (E2-E3)
-                </span>
+            {/* Top Executive KPI Stat Cards (3 Clean Cards) */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+              {/* Card 1: Unit Overview */}
+              <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-xs flex flex-col justify-between">
+                <div>
+                  <span className="text-xs font-bold text-slate-500 block">মোট ইউনিট</span>
+                  <span className="text-2xl sm:text-3xl font-black text-slate-900 mt-1 block">
+                    {toBanglaDigits(dashboardStats.totalUnits)} টি ইউনিট
+                  </span>
+                </div>
+                <div className="mt-3 pt-2.5 border-t border-slate-100 flex flex-wrap gap-1.5 text-[11px] font-bold">
+                  <span className="px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-800 border border-emerald-200">
+                    ভাড়া হয়েছে: {toBanglaDigits(dashboardStats.occupiedCount)}
+                  </span>
+                  <span className="px-2 py-0.5 rounded-md bg-amber-50 text-amber-900 border border-amber-200">
+                    খালি (To Let): {toBanglaDigits(dashboardStats.vacantCount)}
+                  </span>
+                </div>
               </div>
 
-              <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-xs">
-                <span className="text-xs font-bold text-slate-500 block">প্রত্যাশিত পূর্ণ মাসিক ভাড়া</span>
-                <span className="text-2xl sm:text-3xl font-black text-blue-950 mt-1 block">
-                  {formatMoney(174000)}
-                </span>
-                <span className="text-xs text-slate-500 mt-1 block font-medium">
-                  ১৯টি ফ্ল্যাটের নির্ধারিত মাসিক মোট
-                </span>
+              {/* Card 2: প্রত্যাশিত পূর্ণ মাসিক ভাড়া (Strictly Occupied Units Only!) */}
+              <div className="bg-gradient-to-br from-blue-950 to-[#1E3A8A] text-white p-5 rounded-2xl border border-blue-900 shadow-sm flex flex-col justify-between">
+                <div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-blue-200 block">
+                      প্রত্যাশিত পূর্ণ মাসিক ভাড়া
+                    </span>
+                    <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-amber-400 text-slate-950">
+                      শুধু ভাড়া হওয়া ইউনিট
+                    </span>
+                  </div>
+                  <span className="text-2xl sm:text-3xl font-black text-white mt-1 block font-mono">
+                    {formatMoney(dashboardStats.occupiedExpectedRent)}
+                  </span>
+                </div>
+                <div className="mt-3 pt-2.5 border-t border-white/15 text-[11px] text-blue-100 space-y-0.5">
+                  <span className="block font-semibold">
+                    {toBanglaDigits(dashboardStats.occupiedCount)}টি সক্রিয় ভাড়াটিয়ার মাসিক মোট ({toBanglaDigits(dashboardStats.vacantCount)}টি খালি ইউনিট বাদে)
+                  </span>
+                  <span className="block text-[10px] text-blue-300">
+                    সকল {toBanglaDigits(dashboardStats.rentableCount)} ইউনিট ভাড়া হলে: {formatMoney(dashboardStats.fullCapacityRent)}
+                  </span>
+                </div>
+              </div>
+
+              {/* Card 3: Total Pending বকেয়া */}
+              <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-xs flex flex-col justify-between sm:col-span-2 lg:col-span-1">
+                <div>
+                  <span className="text-xs font-bold text-slate-500 block">বর্তমান মোট বকেয়া (Due)</span>
+                  <span
+                    className={`text-2xl sm:text-3xl font-black mt-1 block font-mono ${
+                      dashboardStats.totalDue > 0 ? 'text-red-700' : 'text-emerald-700'
+                    }`}
+                  >
+                    {formatMoney(dashboardStats.totalDue)}
+                  </span>
+                </div>
+                <div className="mt-3 pt-2.5 border-t border-slate-100 text-[11px] font-semibold">
+                  {dashboardStats.dueAlertCount > 0 ? (
+                    <span className="text-amber-800 flex items-center gap-1 font-bold">
+                      <AlertTriangle className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                      <span>{toBanglaDigits(dashboardStats.dueAlertCount)}টি ইউনিটে আংশিক পেমেন্ট নোটিশ</span>
+                    </span>
+                  ) : (
+                    <span className="text-slate-500">অ্যাডমিন কর্তৃক ম্যানুয়াল বকেয়া হিসাব</span>
+                  )}
+                </div>
               </div>
             </div>
 
             {/* Quick Controllers: Lift Fee & Extra / Hidden Charge */}
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-              {/* Controller 1: Lift Fee Manager (Bulk / Selected) */}
-              <div className="bg-white rounded-3xl p-6 border border-amber-200 shadow-sm space-y-4">
+              {/* Controller 1: Lift Fee Manager */}
+              <div className="bg-white rounded-2xl sm:rounded-3xl p-4 sm:p-6 border border-amber-200 shadow-sm space-y-4">
                 <div className="flex items-center justify-between pb-3 border-b border-amber-100">
                   <div className="flex items-center gap-2">
                     <div className="p-2 bg-amber-100 rounded-xl text-amber-900">
@@ -907,7 +1343,7 @@ export default function AdminDashboardPage() {
                     </div>
                     <div>
                       <h3 className="font-black text-base text-slate-900">লিফট ফি নিয়ন্ত্রণ (Lift Fee)</h3>
-                      <p className="text-xs text-slate-500">সব ফ্ল্যাটে অথবা বাছাইকৃত ফ্ল্যাটে প্রয়োগ করুন</p>
+                      <p className="text-xs text-slate-500">সব ইউনিটে অথবা বাছাইকৃত ইউনিটে প্রয়োগ করুন</p>
                     </div>
                   </div>
                   <span className="px-2.5 py-1 bg-amber-100 text-amber-900 font-bold text-[11px] rounded-lg">
@@ -928,7 +1364,7 @@ export default function AdminDashboardPage() {
                             : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
                         }`}
                       >
-                        সকল ফ্ল্যাটে (All Flats)
+                        সকল ইউনিটে ({toBanglaDigits(rentableFlats.length)})
                       </button>
                       <button
                         type="button"
@@ -939,7 +1375,7 @@ export default function AdminDashboardPage() {
                             : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
                         }`}
                       >
-                        বাছাইকৃত ফ্ল্যাটে ({selectedLiftFlatIds.length})
+                        বাছাইকৃত ({toBanglaDigits(selectedLiftFlatIds.length)})
                       </button>
                     </div>
                   </div>
@@ -947,7 +1383,7 @@ export default function AdminDashboardPage() {
                   {bulkLiftMode === 'SELECTED' && (
                     <div>
                       <div className="flex items-center justify-between mb-1.5">
-                        <label className="text-[11px] font-bold text-slate-700">ফ্ল্যাট নির্বাচন করুন:</label>
+                        <label className="text-[11px] font-bold text-slate-700">ইউনিট নির্বাচন করুন:</label>
                         <button
                           type="button"
                           onClick={() => {
@@ -986,7 +1422,7 @@ export default function AdminDashboardPage() {
                                 }}
                                 className="w-3.5 h-3.5 rounded text-amber-600"
                               />
-                              <span>{flat.code}</span>
+                              <span>{formatUnitShort(flat, 'bn')}</span>
                             </label>
                           );
                         })}
@@ -1003,7 +1439,7 @@ export default function AdminDashboardPage() {
                         className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs font-bold focus:outline-none focus:ring-2 focus:ring-amber-500"
                       >
                         <option value="SET">নির্দিষ্ট ফি নির্ধারণ (Set)</option>
-                        <option value="ADD">পূর্বেটির সাথে যোগ (Add)</option>
+                        <option value="ADD">পূর্বেরটির সাথে যোগ (Add)</option>
                       </select>
                     </div>
 
@@ -1028,15 +1464,15 @@ export default function AdminDashboardPage() {
                     <Sliders className="w-3.5 h-3.5" />
                     <span>
                       {bulkLiftMode === 'ALL'
-                        ? 'সকল ১৯টি ফ্ল্যাটে লিফট ফি প্রয়োগ করুন'
-                        : `নির্বাচিত ${selectedLiftFlatIds.length} টি ফ্ল্যাটে লিফট ফি প্রয়োগ করুন`}
+                        ? `সকল ${toBanglaDigits(rentableFlats.length)}টি ইউনিটে লিফট ফি প্রয়োগ করুন`
+                        : `নির্বাচিত ${toBanglaDigits(selectedLiftFlatIds.length)} টি ইউনিটে লিফট ফি প্রয়োগ করুন`}
                     </span>
                   </button>
                 </form>
               </div>
 
-              {/* Controller 2: Extra / Hidden Charge Manager (Bulk / Selected) */}
-              <div className="bg-white rounded-3xl p-6 border border-blue-200 shadow-sm space-y-4">
+              {/* Controller 2: Extra / Hidden Charge Manager */}
+              <div className="bg-white rounded-2xl sm:rounded-3xl p-4 sm:p-6 border border-blue-200 shadow-sm space-y-4">
                 <div className="flex items-center justify-between pb-3 border-b border-blue-100">
                   <div className="flex items-center gap-2">
                     <div className="p-2 bg-blue-100 rounded-xl text-blue-900">
@@ -1065,7 +1501,7 @@ export default function AdminDashboardPage() {
                             : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
                         }`}
                       >
-                        সকল ফ্ল্যাটে (All Flats)
+                        সকল ইউনিটে ({toBanglaDigits(rentableFlats.length)})
                       </button>
                       <button
                         type="button"
@@ -1076,7 +1512,7 @@ export default function AdminDashboardPage() {
                             : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
                         }`}
                       >
-                        বাছাইকৃত ফ্ল্যাটে ({selectedExtraFlatIds.length})
+                        বাছাইকৃত ({toBanglaDigits(selectedExtraFlatIds.length)})
                       </button>
                     </div>
                   </div>
@@ -1084,7 +1520,7 @@ export default function AdminDashboardPage() {
                   {extraChargeMode === 'SELECTED' && (
                     <div>
                       <div className="flex items-center justify-between mb-1.5">
-                        <label className="text-[11px] font-bold text-slate-700">ফ্ল্যাট নির্বাচন করুন:</label>
+                        <label className="text-[11px] font-bold text-slate-700">ইউনিট নির্বাচন করুন:</label>
                         <button
                           type="button"
                           onClick={() => {
@@ -1123,7 +1559,7 @@ export default function AdminDashboardPage() {
                                 }}
                                 className="w-3.5 h-3.5 rounded text-blue-900"
                               />
-                              <span>{flat.code}</span>
+                              <span>{formatUnitShort(flat, 'bn')}</span>
                             </label>
                           );
                         })}
@@ -1165,182 +1601,399 @@ export default function AdminDashboardPage() {
                     <Plus className="w-3.5 h-3.5 text-amber-300" />
                     <span>
                       {extraChargeMode === 'ALL'
-                        ? 'সকল ১৯টি ফ্ল্যাটে অতিরিক্ত চার্জ যোগ করুন'
-                        : `নির্বাচিত ${selectedExtraFlatIds.length} টি ফ্ল্যাটে অতিরিক্ত চার্জ যোগ করুন`}
+                        ? `সকল ${toBanglaDigits(rentableFlats.length)}টি ইউনিটে অতিরিক্ত চার্জ যোগ করুন`
+                        : `নির্বাচিত ${toBanglaDigits(selectedExtraFlatIds.length)} টি ইউনিটে অতিরিক্ত চার্জ যোগ করুন`}
                     </span>
                   </button>
                 </form>
               </div>
             </div>
 
-            {/* Serial Flats (A1 to G3) Receipt Generator Section */}
-            <div className="bg-white rounded-3xl border border-slate-200 shadow-sm overflow-hidden">
-              <div className="p-5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3 bg-slate-50/50">
-                <div>
-                  <h3 className="font-black text-base sm:text-lg text-slate-900">
-                    সকল ফ্ল্যাটের ধারাবাহিক তালিকা (A1 থেকে G3) ও রসিদ তৈরি
-                  </h3>
-                  <p className="text-xs text-slate-500">
-                    প্রতিটি ফ্ল্যাটের ভাড়াটিয়ার নাম, মোবাইল, ভাড়া, লিফট ফি ও দ্রুত মানি রিসিট তৈরির সুবিধা
+            {/* Overdue > 2 Months Section (Replaces Full Flat List on Dashboard) */}
+            <div className="bg-white rounded-2xl sm:rounded-3xl border border-rose-200 shadow-sm overflow-hidden">
+              <div className="p-4 sm:p-5 border-b border-rose-200/80 space-y-3.5 bg-gradient-to-r from-rose-50/80 via-amber-50/40 to-white">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-start gap-2.5">
+                    <div className="w-10 h-10 rounded-xl bg-rose-100 border border-rose-300 text-rose-700 flex items-center justify-center shrink-0">
+                      <AlertTriangle className="w-5 h-5" />
+                    </div>
+                    <div>
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <h3 className="font-black text-base sm:text-lg text-slate-900">
+                          ২ মাসের বেশি সময় বকেয়া রয়েছে (Overdue &gt; 2 Months)
+                        </h3>
+                        <span className="px-2.5 py-0.5 rounded-full bg-rose-700 text-white font-black text-xs">
+                          {toBanglaDigits(overdueMoreThanTwoMonths.length)} টি ইউনিট
+                        </span>
+                      </div>
+                      <p className="text-xs text-slate-600 mt-0.5">
+                        ডিসেম্বর ২০২৬ থেকে হালনাগাদ হিসাব অনুযায়ী ২ মাসের বেশি সময় বকেয়া বা অপরিশোধিত থাকা ইউনিটসমূহ
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    onClick={() => openBillReportModal()}
+                    className="w-full sm:w-auto px-4 py-2.5 min-h-[42px] bg-amber-500 hover:bg-amber-600 text-slate-950 font-black text-xs rounded-xl transition shadow-xs cursor-pointer inline-flex items-center justify-center gap-1.5"
+                  >
+                    <FileText className="w-3.5 h-3.5" />
+                    <span>ভাড়ার রশিদ তৈরি</span>
+                  </button>
+                </div>
+
+                {/* Filter Tabs */}
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  {[
+                    {
+                      id: 'ALL',
+                      label: `সকল (> ২ মাস) — ${toBanglaDigits(overdueMoreThanTwoMonths.length)}`,
+                    },
+                    {
+                      id: 'CONFIRMED_DUE',
+                      label: `ঘোষিত বকেয়া — ${toBanglaDigits(
+                        overdueMoreThanTwoMonths.filter((i) => i.kind === 'CONFIRMED_DUE').length
+                      )}`,
+                    },
+                    {
+                      id: 'LEDGER_GAP',
+                      label: `হিসাব / পেমেন্ট বাকি — ${toBanglaDigits(
+                        overdueMoreThanTwoMonths.filter((i) => i.kind === 'LEDGER_GAP').length
+                      )}`,
+                    },
+                  ].map((tab) => (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      onClick={() => setOverdueFilterMode(tab.id as any)}
+                      className={`px-3 py-2 min-h-[38px] rounded-xl text-xs font-bold border transition cursor-pointer ${
+                        overdueFilterMode === tab.id
+                          ? 'bg-rose-700 text-white border-rose-800 shadow-xs'
+                          : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
+                      }`}
+                    >
+                      {tab.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {filteredOverdueList.length === 0 ? (
+                <div className="p-8 sm:p-10 text-center space-y-2 bg-white">
+                  <div className="w-12 h-12 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-700 flex items-center justify-center mx-auto">
+                    <CheckCircle2 className="w-6 h-6" />
+                  </div>
+                  <h4 className="font-black text-sm sm:text-base text-slate-900">
+                    ২ মাসের বেশি সময় বকেয়া রয়েছে এমন কোনো ইউনিট নেই
+                  </h4>
+                  <p className="text-xs text-slate-500 max-w-md mx-auto">
+                    সকল ভাড়াটিয়ার হিসাব হালনাগাদ রয়েছে। সকল ইউনিট ও ফ্ল্যাটের বিস্তারিত দেখতে উপরের &ldquo;২. বিল্ডিং ভিউ&rdquo; ট্যাবে যান।
                   </p>
                 </div>
-                <button
-                  onClick={() => openBillReportModal()}
-                  className="px-4 py-2 bg-amber-500 hover:bg-amber-600 text-slate-950 font-black text-xs rounded-xl transition shadow-xs cursor-pointer inline-flex items-center gap-1.5"
-                >
-                  <FileText className="w-3.5 h-3.5" />
-                  <span>কাস্টম বিল ও রসিদ তৈরি</span>
-                </button>
-              </div>
-
-              <div className="overflow-x-auto -mx-4 sm:mx-0 px-4 sm:px-0">
-                <table className="w-full text-xs text-left min-w-[680px]">
-                  <thead className="bg-slate-100/75 text-slate-700 font-bold border-b border-slate-200">
-                    <tr>
-                      <th className="py-3 px-4">ফ্ল্যাট কোড</th>
-                      <th className="py-3 px-4">তলা</th>
-                      <th className="py-3 px-4">বর্তমান ভাড়াটিয়া ও মোবাইল</th>
-                      <th className="py-3 px-4">মূল ভাড়া</th>
-                      <th className="py-3 px-4">লিফট ফি</th>
-                      <th className="py-3 px-4">বর্তমান বকেয়া</th>
-                      <th className="py-3 px-4 text-center">মানি রিসিট অ্যাকশন</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-200">
-                    {serialFlats.map((flat) => {
-                      const isOwner = flat.type === 'OWNER';
-                      const activeTenant =
-                        flat.leases?.[0]?.tenant ||
-                        tenants.find((t: any) => t.flatId === flat.id && t.isActive);
-                      const dueItem = duesData?.flats?.find((df: any) => df.flatId === flat.id);
-                      const due = dueItem?.totalDue || 0;
-
+              ) : (
+                <>
+                  {/* Mobile Card View (< md) */}
+                  <div className="md:hidden divide-y divide-slate-200 bg-white">
+                    {filteredOverdueList.map((item) => {
+                      const { flat, tenant, dueAmount, unpaidMonthLabels, overdueMonthsCount, kind } = item;
+                      const isShop = isShopUnit(flat);
                       return (
-                        <tr key={flat.id} className="hover:bg-slate-50/80 transition">
-                          <td className="py-3 px-4">
-                            <span className="font-black text-sm text-slate-900 block">
-                              ফ্ল্যাট {flat.code}
-                            </span>
-                            <span className="text-[10px] text-slate-400 font-medium">
-                              {isOwner ? 'মালিকের ফ্ল্যাট' : flat.type}
-                            </span>
-                          </td>
-                          <td className="py-3 px-4 font-semibold text-slate-600">
-                            {flat.floor?.labelBn}
-                          </td>
-                          <td className="py-3 px-4">
-                            {isOwner ? (
-                              <span className="text-blue-900 font-bold text-xs">মালিকের ব্যক্তিগত ব্যবহার</span>
-                            ) : activeTenant ? (
-                              <div>
-                                <span className="font-bold text-slate-900 text-xs block">
-                                  {activeTenant.fullNameBn}
+                        <div key={flat.id} className="p-3.5 space-y-2.5">
+                          <div className="flex items-start justify-between gap-2">
+                            <div>
+                              <div className="flex items-center gap-1.5 flex-wrap">
+                                <span className="font-black text-base text-slate-900 inline-flex items-center gap-1">
+                                  {isShop && <Store className="w-4 h-4 text-amber-600 shrink-0" />}
+                                  <span>{formatUnitLabel(flat, 'bn')}</span>
                                 </span>
-                                <span className="text-[11px] text-slate-500 font-mono">
-                                  {activeTenant.phone}
+                                <span className="text-[11px] font-bold px-2 py-0.5 rounded-lg bg-slate-100 text-slate-700 border border-slate-200">
+                                  Level {flat.floor?.level}
                                 </span>
                               </div>
-                            ) : (
-                              <span className="text-amber-800 font-semibold bg-amber-50 px-2 py-0.5 rounded text-[11px] border border-amber-200">
-                                খালি (To Let)
+                              {tenant ? (
+                                <div className="flex items-center gap-2 mt-1 text-xs flex-wrap">
+                                  <span className="font-bold text-slate-900">{tenant.fullNameBn}</span>
+                                  <a
+                                    href={`tel:${tenant.phone}`}
+                                    className="font-mono text-blue-900 underline"
+                                  >
+                                    {tenant.phone}
+                                  </a>
+                                </div>
+                              ) : (
+                                <span className="inline-block mt-1 text-amber-800 font-bold bg-amber-50 px-2 py-0.5 rounded text-[11px] border border-amber-200">
+                                  খালি (To Let) — পূর্ববর্তী বকেয়া
+                                </span>
+                              )}
+                            </div>
+
+                            <span className="px-2.5 py-1 rounded-lg bg-rose-100 text-rose-800 border border-rose-300 font-black text-xs shrink-0">
+                              {toBanglaDigits(overdueMonthsCount)} মাস বকেয়া
+                            </span>
+                          </div>
+
+                          <div className="p-2.5 rounded-xl bg-rose-50/50 border border-rose-200/80 text-xs space-y-1">
+                            <div className="flex items-center justify-between">
+                              <span className="text-slate-600 font-semibold">
+                                {kind === 'CONFIRMED_DUE' ? 'মোট সংরক্ষিত বকেয়া:' : 'মাসিক নির্ধারিত ভাড়া:'}
                               </span>
+                              <strong className="font-mono font-black text-rose-700 text-sm">
+                                {kind === 'CONFIRMED_DUE'
+                                  ? formatMoney(dueAmount)
+                                  : formatMoney(item.monthlyRate)}
+                              </strong>
+                            </div>
+                            {unpaidMonthLabels.length > 0 && (
+                              <p className="text-[11px] text-slate-600">
+                                অপরিশোধিত মাস:{' '}
+                                <strong className="text-slate-900">
+                                  {unpaidMonthLabels.slice(0, 4).join(', ')}
+                                  {unpaidMonthLabels.length > 4
+                                    ? ` (+ আরও ${toBanglaDigits(unpaidMonthLabels.length - 4)} মাস)`
+                                    : ''}
+                                </strong>
+                              </p>
                             )}
-                          </td>
-                          <td className="py-3 px-4 font-bold text-slate-900">
-                            {isOwner ? '—' : formatMoney(flat.baseRent)}
-                          </td>
-                          <td className="py-3 px-4 font-black">
-                            {isOwner ? (
-                              '—'
-                            ) : flat.liftFee > 0 ? (
-                              <span className="text-amber-800 font-mono font-bold bg-amber-50 border border-amber-200 px-2 py-0.5 rounded">
-                                {formatMoney(flat.liftFee)}
-                              </span>
-                            ) : (
-                              <span className="text-slate-400 bg-slate-100 px-2 py-0.5 rounded font-mono">
-                                ৳০
-                              </span>
-                            )}
-                          </td>
-                          <td className="py-3 px-4 font-black text-sm">
-                            {isOwner ? (
-                              '—'
-                            ) : due > 0 ? (
-                              <span className="text-red-700 font-mono font-bold">{formatMoney(due)}</span>
-                            ) : (
-                              <span className="text-emerald-700 font-bold bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200 text-[11px]">
-                                পরিশোধিত
-                              </span>
-                            )}
-                          </td>
-                          <td className="py-3 px-4 text-center">
-                            {isOwner ? (
-                              <span className="text-slate-400 text-xs">—</span>
-                            ) : (
-                              <button
-                                onClick={() => openBillReportModal(flat)}
-                                className="px-3 py-1.5 bg-blue-900 hover:bg-blue-800 text-white font-bold text-xs rounded-xl inline-flex items-center gap-1.5 transition shadow-xs cursor-pointer"
-                              >
-                                <FileText className="w-3.5 h-3.5 text-amber-300" />
-                                <span>রসিদ তৈরি</span>
-                              </button>
-                            )}
-                          </td>
-                        </tr>
+                          </div>
+
+                          <div className="grid grid-cols-2 gap-2">
+                            <button
+                              type="button"
+                              onClick={() => setRentDetailsFlat(flat)}
+                              className="py-2.5 px-3 min-h-[40px] bg-indigo-50 hover:bg-indigo-100 text-indigo-950 border border-indigo-300 font-bold text-xs rounded-xl inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                            >
+                              <History className="w-3.5 h-3.5 text-indigo-700" />
+                              <span>ভাড়ার বিস্তারিত</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleSendOverdueReminder(item)}
+                              className="py-2.5 px-3 min-h-[40px] bg-[#25D366] hover:bg-[#1ebe5b] text-white font-bold text-xs rounded-xl inline-flex items-center justify-center gap-1.5 cursor-pointer shadow-xs"
+                            >
+                              <WhatsAppIcon className="w-3.5 h-3.5 text-white" />
+                              <span>সতর্কতা পাঠান</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => openDueModal(flat)}
+                              className="py-2.5 px-3 min-h-[40px] bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs rounded-xl inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                            >
+                              <Wallet className="w-3.5 h-3.5 text-amber-300" />
+                              <span>বকেয়া সমন্বয়</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => openBillReportModal(flat)}
+                              className="py-2.5 px-3 min-h-[40px] bg-blue-900 hover:bg-blue-800 text-white font-bold text-xs rounded-xl inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                            >
+                              <FileText className="w-3.5 h-3.5 text-amber-300" />
+                              <span>ভাড়ার রশিদ তৈরি</span>
+                            </button>
+                          </div>
+                        </div>
                       );
                     })}
-                  </tbody>
-                </table>
-              </div>
+                  </div>
+
+                  {/* Desktop Table (>= md) */}
+                  <div className="hidden md:block overflow-x-auto">
+                    <table className="w-full text-xs text-left min-w-[780px]">
+                      <thead className="bg-rose-50/70 text-slate-800 font-bold border-b border-rose-200">
+                        <tr>
+                          <th className="py-3 px-4">ইউনিট ও তলা</th>
+                          <th className="py-3 px-4">ভাড়াটিয়া ও মোবাইল</th>
+                          <th className="py-3 px-4">বকেয়ার সময়কাল (&gt; ২ মাস)</th>
+                          <th className="py-3 px-4">বকেয়া / মাসিক হার</th>
+                          <th className="py-3 px-4 text-center">ব্যবস্থা ও রিমাইন্ডার</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-200">
+                        {filteredOverdueList.map((item) => {
+                          const { flat, tenant, dueAmount, unpaidMonthLabels, overdueMonthsCount, kind } = item;
+                          const isShop = isShopUnit(flat);
+
+                          return (
+                            <tr key={flat.id} className="hover:bg-rose-50/30 transition">
+                              <td className="py-3 px-4">
+                                <span className="font-black text-sm text-slate-900 inline-flex items-center gap-1.5">
+                                  {isShop && <Store className="w-4 h-4 text-amber-600 shrink-0" />}
+                                  <span>{formatUnitLabel(flat, 'bn')}</span>
+                                </span>
+                                <span className="text-[11px] text-slate-500 block">
+                                  Level {flat.floor?.level} • {flat.floor?.labelBn}
+                                </span>
+                              </td>
+
+                              <td className="py-3 px-4">
+                                {tenant ? (
+                                  <div>
+                                    <span className="font-bold text-slate-900 block">
+                                      {tenant.fullNameBn}
+                                    </span>
+                                    <a
+                                      href={`tel:${tenant.phone}`}
+                                      className="text-[11px] text-blue-900 font-mono hover:underline"
+                                    >
+                                      {tenant.phone}
+                                    </a>
+                                    {tenant.moveInDate && (
+                                      <span className="text-[10px] text-slate-400 block">
+                                        ওঠার তারিখ:{' '}
+                                        {new Date(tenant.moveInDate).toLocaleDateString('bn-BD')}
+                                      </span>
+                                    )}
+                                  </div>
+                                ) : (
+                                  <span className="text-amber-800 font-semibold bg-amber-50 px-2 py-0.5 rounded text-[11px] border border-amber-200">
+                                    খালি (পূর্ববর্তী বকেয়া)
+                                  </span>
+                                )}
+                              </td>
+
+                              <td className="py-3 px-4 space-y-1">
+                                <span className="inline-block px-2.5 py-0.5 rounded-full bg-rose-100 text-rose-800 border border-rose-300 font-black text-[11px]">
+                                  {toBanglaDigits(overdueMonthsCount)} মাস অপরিশোধিত
+                                </span>
+                                {unpaidMonthLabels.length > 0 && (
+                                  <span className="block text-[11px] text-slate-600 max-w-xs">
+                                    {unpaidMonthLabels.slice(0, 4).join(', ')}
+                                    {unpaidMonthLabels.length > 4
+                                      ? ` (+${toBanglaDigits(unpaidMonthLabels.length - 4)} মাস)`
+                                      : ''}
+                                  </span>
+                                )}
+                              </td>
+
+                              <td className="py-3 px-4">
+                                {kind === 'CONFIRMED_DUE' ? (
+                                  <div>
+                                    <span className="font-mono font-black text-sm text-rose-700 block">
+                                      {formatMoney(dueAmount)}
+                                    </span>
+                                    <span className="text-[10px] text-slate-500">
+                                      মাসিক বিল: {formatMoney(item.monthlyRate)}
+                                    </span>
+                                  </div>
+                                ) : (
+                                  <div>
+                                    <span className="font-mono font-black text-sm text-amber-800 block">
+                                      {formatMoney(item.monthlyRate)} / মাস
+                                    </span>
+                                    <span className="text-[10px] text-slate-500">
+                                      রেন্ট লেজারে পরিশোধ এন্ট্রি নেই
+                                    </span>
+                                  </div>
+                                )}
+                              </td>
+
+                              <td className="py-3 px-4">
+                                <div className="flex items-center justify-center gap-1.5 flex-wrap">
+                                  <button
+                                    type="button"
+                                    onClick={() => setRentDetailsFlat(flat)}
+                                    className="px-2.5 py-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-950 border border-indigo-300 font-bold text-xs rounded-xl inline-flex items-center gap-1 transition cursor-pointer"
+                                  >
+                                    <History className="w-3.5 h-3.5 text-indigo-700" />
+                                    <span>বিস্তারিত</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => openDueModal(flat)}
+                                    className="px-2.5 py-1.5 bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs rounded-xl inline-flex items-center gap-1 transition cursor-pointer"
+                                  >
+                                    <Wallet className="w-3.5 h-3.5 text-amber-300" />
+                                    <span>বকেয়া</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => openBillReportModal(flat)}
+                                    className="px-2.5 py-1.5 bg-blue-900 hover:bg-blue-800 text-white font-bold text-xs rounded-xl inline-flex items-center gap-1 transition cursor-pointer"
+                                  >
+                                    <FileText className="w-3.5 h-3.5 text-amber-300" />
+                                    <span>রশিদ</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleSendOverdueReminder(item)}
+                                    className="px-2.5 py-1.5 bg-[#25D366] hover:bg-[#1ebe5b] text-white font-bold text-xs rounded-xl inline-flex items-center gap-1 transition shadow-xs cursor-pointer"
+                                    title="WhatsApp-এ বকেয়া সতর্কতা পাঠান"
+                                  >
+                                    <WhatsAppIcon className="w-3.5 h-3.5 text-white" />
+                                    <span>সতর্কতা</span>
+                                  </button>
+                                </div>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                </>
+              )}
             </div>
           </div>
         )}
 
         {/* ========================================================================= */}
-        {/* TAB 2: বিল্ডিং ভিউ — তলাভিত্তিক (BUILDING VIEW — FLOOR WISE)              */}
+        {/* TAB 2: বিল্ডিং ভিউ — Level 1 থেকে Level 8 (BUILDING VIEW)                */}
         {/* ========================================================================= */}
         {activeTab === 'building' && (
           <div className="space-y-6">
-            <div className="bg-white p-5 rounded-3xl border border-slate-200 shadow-xs flex flex-wrap items-center justify-between gap-4">
-              <div>
-                <h3 className="font-black text-lg text-slate-900">
-                  সাঈদী টাওয়ার — তলাভিত্তিক ভিউ (Floor Stack)
-                </h3>
-                <p className="text-xs text-slate-500">
-                  নিচতলা থেকে ৭ম তলা পর্যন্ত প্রতিটি ফ্ল্যাটের ভাড়া, লিফট চার্জ, বকেয়া ও পরিশোধ ব্যবস্থাপনা
-                </p>
+            <div className="bg-white p-4 sm:p-5 rounded-2xl sm:rounded-3xl border border-slate-200 shadow-xs space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-4">
+                <div>
+                  <h3 className="font-black text-base sm:text-lg text-slate-900">
+                    সাঈদী টাওয়ার — বিল্ডিং ভিউ (Level 1 থেকে Level 8)
+                  </h3>
+                  <p className="text-xs text-slate-500">
+                    Level 1 (নিচতলা দোকান ও ফ্ল্যাট) থেকে Level 8 (ছাদ) পর্যন্ত ভাড়া, লিফট, কারেন্ট বিল, পার্কিং চার্জ, ম্যানুয়াল বকেয়া, ভাড়ার বিস্তারিত ও ইনভয়েস ব্যবস্থাপনা
+                  </p>
+                </div>
+
+                {/* Status color legends */}
+                <div className="flex flex-wrap items-center gap-3 text-xs font-semibold">
+                  <span className="flex items-center gap-1.5">
+                    <span className="w-3 h-3 rounded-full bg-emerald-500"></span>
+                    <span>পরিশোধিত</span>
+                  </span>
+                  <span className="flex items-center gap-1.5">
+                    <span className="w-3 h-3 rounded-full bg-red-500"></span>
+                    <span>বকেয়া বিদ্যমান</span>
+                  </span>
+                  <span className="flex items-center gap-1.5">
+                    <span className="w-3 h-3 rounded-full bg-slate-400"></span>
+                    <span>খালি (To Let)</span>
+                  </span>
+                  <span className="flex items-center gap-1.5">
+                    <span className="w-3 h-3 rounded-full bg-blue-700"></span>
+                    <span>মালিক</span>
+                  </span>
+                </div>
               </div>
 
-              {/* Status color legends */}
-              <div className="flex flex-wrap items-center gap-3 text-xs font-semibold">
-                <span className="flex items-center gap-1.5">
-                  <span className="w-3 h-3 rounded-full bg-emerald-500"></span>
-                  <span>পরিশোধিত</span>
-                </span>
-                <span className="flex items-center gap-1.5">
-                  <span className="w-3 h-3 rounded-full bg-red-500"></span>
-                  <span>বকেয়া বিদ্যমান</span>
-                </span>
-                <span className="flex items-center gap-1.5">
-                  <span className="w-3 h-3 rounded-full bg-slate-400"></span>
-                  <span>খালি</span>
-                </span>
-                <span className="flex items-center gap-1.5">
-                  <span className="w-3 h-3 rounded-full bg-blue-700"></span>
-                  <span>মালিক</span>
-                </span>
+              {/* Floor Jump Pills Level 1 - Level 8 */}
+              <div className="flex overflow-x-auto gap-2 pb-1 scrollbar-none -mx-1 px-1">
+                {orderedFloors.map((floor) => (
+                  <a
+                    key={floor.id}
+                    href={`#building-level-${floor.level}`}
+                    className="px-3.5 py-2 min-h-[40px] inline-flex items-center rounded-xl bg-slate-50 hover:bg-blue-50 border border-slate-200 hover:border-blue-900 text-xs font-bold text-slate-800 whitespace-nowrap transition shrink-0"
+                  >
+                    Level {floor.level} • {floor.labelBn} ({toBanglaDigits(floor.flats?.length || 0)})
+                  </a>
+                ))}
               </div>
             </div>
 
-            {/* Floor Stacks */}
-            <div className="space-y-5">
-              {floors.map((floor) => (
+            {/* Floor Stacks (Level 1 -> Level 8) */}
+            <div className="space-y-4 sm:space-y-5">
+              {orderedFloors.map((floor) => (
                 <div
                   key={floor.id}
-                  className="bg-white rounded-3xl p-5 sm:p-6 border border-slate-200 shadow-xs"
+                  id={`building-level-${floor.level}`}
+                  className="bg-white rounded-2xl sm:rounded-3xl p-4 sm:p-6 border border-slate-200 shadow-xs scroll-mt-32"
                 >
                   <div className="flex items-center justify-between pb-3 border-b border-slate-100 mb-4">
-                    <div className="flex items-center gap-2.5">
+                    <div className="flex items-center gap-2.5 flex-wrap">
                       <span className="px-3 py-1 rounded-xl bg-blue-900 text-white font-black text-xs">
                         Level {floor.level}
                       </span>
@@ -1349,19 +2002,32 @@ export default function AdminDashboardPage() {
                     </div>
 
                     <div className="text-xs text-slate-500 font-semibold">
-                      {floor.flats?.length || 0} টি ফ্ল্যাট ইউনিট
+                      {toBanglaDigits(floor.flats?.length || 0)} টি ইউনিট
                     </div>
                   </div>
 
-                  {/* Flats grid for this floor */}
-                  <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
+                  {/* Units grid or Rooftop notice */}
+                  {(!floor.flats || floor.flats.length === 0) ? (
+                    <div className="p-5 rounded-2xl bg-slate-50 border border-dashed border-slate-300 text-center text-xs text-slate-600 font-semibold">
+                      {floor.isRooftop
+                        ? 'ছাদ (Rooftop Common Space) — ভবনের সকল বাসিন্দার জন্য কমন ছাদ সুবিধা; এখানে কোনো ভাড়াযোগ্য ইউনিট নেই।'
+                        : 'এই তলায় কোনো ইউনিট নেই।'}
+                    </div>
+                  ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
                     {floor.flats?.map((flat: any) => {
                       const isOwner = flat.type === 'OWNER';
-                      const activeTenant =
-                        flat.leases?.[0]?.tenant ||
-                        tenants.find((t: any) => t.flatId === flat.id && t.isActive);
+                      const isShop = isShopUnit(flat);
+                      const activeTenant = getActiveTenantForFlat(flat);
                       const dueItem = duesData?.flats?.find((df: any) => df.flatId === flat.id);
-                      const due = dueItem?.totalDue || 0;
+                      const due = Number(flat.manualDue ?? dueItem?.totalDue ?? 0);
+                      const pendingAlert = Number(flat.pendingDueAlert || 0);
+                      const advanceGiven = Number(
+                        activeTenant?.advanceAmount ??
+                          flat.leases?.[0]?.securityDeposit ??
+                          activeTenant?.leases?.[0]?.securityDeposit ??
+                          0
+                      );
 
                       return (
                         <div
@@ -1371,113 +2037,211 @@ export default function AdminDashboardPage() {
                               ? 'bg-blue-50/60 border-blue-200'
                               : due > 0
                               ? 'bg-red-50/30 border-red-200'
-                              : 'bg-emerald-50/30 border-emerald-200'
+                              : activeTenant
+                              ? 'bg-emerald-50/30 border-emerald-200'
+                              : 'bg-slate-50/70 border-slate-200'
                           }`}
                         >
                           <div>
-                            <div className="flex items-center justify-between mb-2">
-                              <span className="font-black text-xl text-slate-900">
-                                ফ্ল্যাট {flat.code}
+                            {/* Header */}
+                            <div className="flex items-center justify-between mb-2.5 gap-2">
+                              <span className="font-black text-lg text-slate-900 flex items-center gap-1.5">
+                                {isShop && <Store className="w-4 h-4 text-amber-600 shrink-0" />}
+                                <span>{formatUnitLabel(flat, 'bn')}</span>
                               </span>
                               <span
-                                className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
+                                className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full border shrink-0 ${
                                   isOwner
                                     ? 'bg-blue-100 text-blue-900 border-blue-300'
                                     : activeTenant
                                     ? 'bg-emerald-100 text-emerald-900 border-emerald-300'
-                                    : 'bg-slate-100 text-slate-700 border-slate-300'
+                                    : 'bg-amber-50 text-amber-800 border-amber-200'
                                 }`}
                               >
-                                {isOwner ? 'মালিক' : activeTenant ? 'ভাড়া হয়েছে' : 'খালি'}
+                                {isOwner ? 'মালিক' : activeTenant ? 'ভাড়া হয়েছে' : 'খালি (To Let)'}
                               </span>
                             </div>
 
+                            {/* Tenant Details synced from Tenants & NID */}
                             {activeTenant && (
-                              <div className="mb-2 p-2 bg-white rounded-xl border border-slate-200 text-xs">
-                                <span className="font-bold text-slate-900 block truncate">
-                                  {activeTenant.fullNameBn}
-                                </span>
-                                <span className="text-[11px] text-slate-500 font-mono">
-                                  {activeTenant.phone}
-                                </span>
+                              <div className="mb-2.5 p-2.5 bg-white rounded-xl border border-slate-200 text-xs space-y-1">
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="font-black text-slate-900 truncate">
+                                    {activeTenant.fullNameBn}
+                                  </span>
+                                  <div className="flex items-center gap-1.5 shrink-0">
+                                    <a
+                                      href={`tel:${activeTenant.phone}`}
+                                      className="text-blue-900 hover:text-blue-700"
+                                      title="কল করুন"
+                                    >
+                                      <Phone className="w-3.5 h-3.5" />
+                                    </a>
+                                    <a
+                                      href={`https://api.whatsapp.com/send?phone=${normalizeWhatsAppPhone(
+                                        activeTenant.phone
+                                      )}`}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      className="text-emerald-600 hover:text-emerald-700"
+                                      title="WhatsApp"
+                                    >
+                                      <WhatsAppIcon className="w-3.5 h-3.5" />
+                                    </a>
+                                  </div>
+                                </div>
+                                <div className="flex items-center justify-between text-[11px] text-slate-500">
+                                  <span className="font-mono">{activeTenant.phone}</span>
+                                  <span>
+                                    ওঠার তারিখ:{' '}
+                                    <strong className="text-slate-700">
+                                      {activeTenant.moveInDate
+                                        ? new Date(activeTenant.moveInDate).toLocaleDateString('bn-BD')
+                                        : '—'}
+                                    </strong>
+                                  </span>
+                                </div>
+                                {advanceGiven > 0 && (
+                                  <div className="text-[11px] text-emerald-800 font-bold">
+                                    অগ্রিম জামানত: {formatMoney(advanceGiven)}
+                                  </div>
+                                )}
                               </div>
                             )}
 
-                            <div className="space-y-1 text-xs text-slate-600 bg-white/70 p-3 rounded-xl border border-slate-100">
+                            {/* Financial Breakdown Box (Rent, Lift, Current Bill, Parking Charge, Previous Due) */}
+                            <div className="space-y-1.5 text-xs text-slate-700 bg-white/90 p-3 rounded-xl border border-slate-200">
                               <div className="flex justify-between items-center">
                                 <span>মূল ভাড়া:</span>
-                                <strong className="text-slate-900 font-mono">
-                                  {isOwner ? '—' : formatMoney(flat.baseRent)}
+                                <strong className="text-slate-950 font-mono font-black">
+                                  {isOwner ? '—' : formatMoney(flat.baseRent || 0)}
                                 </strong>
                               </div>
                               <div className="flex justify-between items-center">
                                 <span>লিফট ফি:</span>
                                 <span className="font-mono font-bold text-amber-800">
-                                  {isOwner ? '—' : formatMoney(flat.liftFee)}
+                                  {isOwner ? '—' : formatMoney(flat.liftFee || 0)}
                                 </span>
                               </div>
-                              <div className="flex justify-between items-center pt-1 border-t border-slate-200">
-                                <span>পূর্বের বকেয়া:</span>
-                                <span className="font-mono font-bold text-red-700">
+                              <div className="flex justify-between items-center">
+                                <span className="flex items-center gap-1">
+                                  <Zap className="w-3 h-3 text-cyan-700" />
+                                  <span>কারেন্ট বিল:</span>
+                                </span>
+                                <span className="font-mono font-bold text-cyan-900">
+                                  {isOwner ? '—' : formatMoney(flat.currentBill || 0)}
+                                </span>
+                              </div>
+                              <div className="flex justify-between items-center">
+                                <span className="flex items-center gap-1">
+                                  <Car className="w-3 h-3 text-indigo-700" />
+                                  <span>পার্কিং চার্জ:</span>
+                                </span>
+                                <span className="font-mono font-bold text-indigo-900">
+                                  {isOwner ? '—' : formatMoney(flat.parkingCharge || 0)}
+                                </span>
+                              </div>
+                              <div className="flex justify-between items-center pt-1.5 border-t border-slate-200">
+                                <span className="font-bold text-slate-800">মোট মাসিক বিল:</span>
+                                <strong className="font-mono font-black text-blue-950">
+                                  {isOwner
+                                    ? '—'
+                                    : formatMoney(
+                                        Number(flat.baseRent || 0) +
+                                          Number(flat.liftFee || 0) +
+                                          Number(flat.currentBill || 0) +
+                                          Number(flat.parkingCharge || 0)
+                                      )}
+                                </strong>
+                              </div>
+                              <div className="flex justify-between items-center pt-1.5 border-t border-slate-200">
+                                <span className="font-bold">পূর্বের বকেয়া:</span>
+                                <span
+                                  className={`font-mono font-black ${
+                                    due > 0 ? 'text-red-700' : 'text-emerald-700'
+                                  }`}
+                                >
                                   {isOwner ? '—' : formatMoney(due)}
                                 </span>
                               </div>
                             </div>
+
+                            {/* System Alert for Partial Payment Remaining in বকেয়া */}
+                            {!isOwner && pendingAlert > 0 && (
+                              <div className="mt-2 p-2.5 bg-amber-50 border border-amber-300 rounded-xl text-[11px] text-amber-950 space-y-1">
+                                <div className="flex items-center gap-1.5 font-black text-amber-900">
+                                  <AlertTriangle className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                                  <span>অবশিষ্ট {formatMoney(pendingAlert)} বকেয়া নোটিশ</span>
+                                </div>
+                                <p className="text-[10px] leading-snug text-amber-900">
+                                  {flat.pendingDueNote ||
+                                    `আংশিক পরিশোধের অবশিষ্ট ${formatMoney(pendingAlert)} বকেয়াতে রয়েছে।`}
+                                </p>
+                              </div>
+                            )}
                           </div>
 
                           {!isOwner && (
                             <div className="mt-3 pt-2.5 border-t border-slate-200/80 space-y-2">
-                              {/* Change Rent & Change Lift */}
+                              {/* Row 1: Charges Edit & Rent Details */}
                               <div className="grid grid-cols-2 gap-1.5">
                                 <button
-                                  onClick={() => {
-                                    setTargetRentFlat(flat);
-                                    setNewBaseRent(flat.baseRent || 0);
-                                    setRentEditModalOpen(true);
-                                  }}
-                                  className="py-1.5 px-2 bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 text-emerald-950 font-bold text-[11px] rounded-lg transition cursor-pointer flex items-center justify-center gap-1"
-                                  title="মূল ভাড়া পরিবর্তন (ওয়েবসাইটে অবিলম্বে প্রকাশিত হবে)"
+                                  onClick={() => openChargeEditModal(flat)}
+                                  className="py-2 px-2 min-h-[40px] bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 text-emerald-950 font-bold text-[11px] rounded-lg transition cursor-pointer flex items-center justify-center gap-1"
+                                  title="ভাড়া, লিফট, কারেন্ট ও পার্কিং চার্জ পরিবর্তন"
                                 >
-                                  <Edit className="w-3 h-3 text-emerald-700" />
-                                  <span>ভাড়া পরিবর্তন</span>
+                                  <Edit className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+                                  <span>ভাড়া ও চার্জ এডিট</span>
                                 </button>
+
                                 <button
-                                  onClick={() => {
-                                    setTargetLiftFlat(flat);
-                                    setSingleLiftFee(flat.liftFee || 0);
-                                    setLiftEditModalOpen(true);
-                                  }}
-                                  className="py-1.5 px-2 bg-amber-50 hover:bg-amber-100 border border-amber-300 text-amber-950 font-bold text-[11px] rounded-lg transition cursor-pointer flex items-center justify-center gap-1"
-                                  title="লিফট ফি পরিবর্তন"
+                                  onClick={() => setRentDetailsFlat(flat)}
+                                  className="py-2 px-2 min-h-[40px] bg-indigo-50 hover:bg-indigo-100 border border-indigo-300 text-indigo-950 font-bold text-[11px] rounded-lg transition cursor-pointer flex items-center justify-center gap-1"
+                                  title="ওঠার তারিখ থেকে সমস্ত ভাড়ার বিবরণ"
                                 >
-                                  <Sliders className="w-3 h-3 text-amber-700" />
-                                  <span>লিফট ফি</span>
+                                  <History className="w-3.5 h-3.5 text-indigo-700 shrink-0" />
+                                  <span>ভাড়ার বিস্তারিত</span>
                                 </button>
                               </div>
 
-                              {/* Due Clearance / Partial payment */}
+                              {/* Row 2: Manual বকেয়া Management */}
                               <button
-                                onClick={() => openDueClearModal(flat)}
-                                className="w-full py-1.5 px-2 bg-slate-900 hover:bg-slate-800 text-white font-bold text-[11px] rounded-lg transition cursor-pointer flex items-center justify-center gap-1"
+                                onClick={() => openDueModal(flat)}
+                                className="w-full py-2 px-2 min-h-[40px] bg-slate-900 hover:bg-slate-800 text-white font-bold text-[11px] rounded-lg transition cursor-pointer flex items-center justify-center gap-1.5"
                               >
-                                <CreditCard className="w-3 h-3 text-amber-300" />
-                                <span>বকেয়া পরিশোধ / সমন্বয়</span>
+                                <Wallet className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                                <span>বকেয়া যোগ / পরিশোধ / সমন্বয়</span>
                               </button>
 
-                              {/* Receipt Generator */}
-                              <button
-                                onClick={() => openBillReportModal(flat)}
-                                className="w-full py-2 px-2 bg-blue-900 hover:bg-blue-800 text-white font-black text-xs rounded-xl transition cursor-pointer flex items-center justify-center gap-1.5 shadow-xs"
-                              >
-                                <FileText className="w-3.5 h-3.5 text-amber-300" />
-                                <span>রসিদ তৈরি ও প্রিন্ট</span>
-                              </button>
+                              {/* Row 3: Create Invoice & Direct Send to Mobile */}
+                              <div className="grid grid-cols-2 gap-1.5">
+                                <button
+                                  onClick={() => openBillReportModal(flat)}
+                                  className="py-2.5 px-2 min-h-[42px] bg-blue-900 hover:bg-blue-800 text-white font-black text-[11px] rounded-xl transition cursor-pointer flex items-center justify-center gap-1 shadow-xs"
+                                >
+                                  <FileText className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                                  <span>ভাড়ার রশিদ তৈরি</span>
+                                </button>
+                                <button
+                                  onClick={() => handleQuickSendFlatInvoice(flat)}
+                                  className="py-2.5 px-2 min-h-[42px] bg-emerald-600 hover:bg-emerald-700 text-white font-black text-[11px] rounded-xl transition cursor-pointer flex items-center justify-center gap-1 shadow-xs"
+                                  title={
+                                    activeTenant?.phone
+                                      ? `মোবাইল ${activeTenant.phone} এ পাঠান`
+                                      : 'ভাড়ার রশিদ পাঠান'
+                                  }
+                                >
+                                  <Send className="w-3.5 h-3.5 shrink-0" />
+                                  <span>মোবাইলে পাঠান</span>
+                                </button>
+                              </div>
                             </div>
                           )}
                         </div>
                       );
                     })}
                   </div>
+                  )}
                 </div>
               ))}
             </div>
@@ -1485,33 +2249,129 @@ export default function AdminDashboardPage() {
         )}
 
         {/* ========================================================================= */}
-        {/* TAB 3: ভাড়াটিয়া তালিকা ও নথি (TENANTS & NID — FLOOR WISE)                 */}
+        {/* TAB 3: ভাড়াটিয়া তালিকা ও নথি — Level 1 থেকে Level 8 (TENANTS & NID)    */}
         {/* ========================================================================= */}
         {activeTab === 'tenants' && (
-          <div className="space-y-6">
-            <div className="bg-white p-5 rounded-3xl border border-slate-200 shadow-xs flex flex-wrap items-center justify-between gap-4">
-              <div>
-                <h3 className="font-black text-lg text-slate-900">
-                  ভাড়াটিয়া তালিকা ও জাতীয় পরিচয়পত্র (NID) নথি
-                </h3>
-                <p className="text-xs text-slate-500">
-                  মূল ওয়েবসাইটের মতোই তলাভিত্তিক বিন্যাস • ফ্ল্যাটভিত্তিক যাবতীয় তথ্য ও ডকুমেন্টেশন
-                </p>
+          <div className="space-y-5 sm:space-y-6">
+            <div className="bg-white p-4 sm:p-5 rounded-2xl sm:rounded-3xl border border-slate-200 shadow-xs space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-4">
+                <div>
+                  <h3 className="font-black text-base sm:text-lg text-slate-900">
+                    ভাড়াটিয়া তালিকা ও জাতীয় পরিচয়পত্র (NID) নথি — Level 1 থেকে Level 8
+                  </h3>
+                  <p className="text-xs text-slate-500">
+                    তথ্য, অগ্রিম জামানত, ওঠার তারিখ ও সংযুক্ত নথি (JPG/PNG/PDF/যেকোনো ফরম্যাট) নিরাপদে সংরক্ষিত থাকে এবং শুধুমাত্র অ্যাডমিন দেখতে ও অপসারণ করতে পারবেন।
+                  </p>
+                </div>
+
+                <div className="p-3 bg-emerald-50 rounded-2xl border border-emerald-200 text-xs text-emerald-950 font-medium max-w-md">
+                  <span className="font-bold block text-emerald-900 mb-0.5 flex items-center gap-1">
+                    <ShieldCheck className="w-4 h-4 text-emerald-700" />
+                    <span>নিরাপদ তথ্য ও নথি সুরক্ষা:</span>
+                  </span>
+                  অ্যাডমিন নিজে না মোছা পর্যন্ত কোনো ভাড়াটিয়ার তথ্য, অগ্রিম, ওঠার তারিখ বা আপলোডকৃত ডকুমেন্ট মুছে যাবে না।
+                </div>
               </div>
 
-              <div className="p-3 bg-amber-50 rounded-2xl border border-amber-200 text-xs text-amber-950 font-medium max-w-md">
-                <span className="font-bold block text-amber-900 mb-0.5">নিরাপত্তা নির্দেশনা:</span>
-                ভাড়াটিয়ার 'উঠা / নামা' স্ট্যাটাস একটি সংবেদনশীল বিষয়। এতে পরিবর্তন আনার সময় নিশ্চিতকরণ ডায়ালগ প্রদান করা হবে।
+              {/* Search, Filter & Floor Jump Pills Level 1 - Level 8 */}
+              <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-2.5 pt-1">
+                <div className="relative flex-1 sm:min-w-[200px] sm:max-w-xs">
+                  <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={tenantSearch}
+                    onChange={(e) => setTenantSearch(e.target.value)}
+                    placeholder="ভাড়াটিয়ার নাম, মোবাইল, NID বা ইউনিট খুঁজুন..."
+                    className="w-full pl-9 pr-3 py-2 min-h-[42px] bg-slate-50 border border-slate-300 rounded-xl text-xs font-medium focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-900"
+                  />
+                </div>
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  {[
+                    { id: 'ALL', label: 'সব ইউনিট' },
+                    { id: 'OCCUPIED', label: 'বর্তমান ভাড়াটিয়া' },
+                    { id: 'VACANT', label: 'খালি (To Let)' },
+                    { id: 'DOCS', label: 'নথি যুক্ত আছে' },
+                  ].map((f) => (
+                    <button
+                      key={f.id}
+                      type="button"
+                      onClick={() => setTenantStatusFilter(f.id as any)}
+                      className={`px-3 py-2 min-h-[38px] rounded-xl text-xs font-bold border transition cursor-pointer ${
+                        tenantStatusFilter === f.id
+                          ? 'bg-blue-900 text-white border-blue-950'
+                          : 'bg-white text-slate-600 border-slate-300 hover:bg-slate-100'
+                      }`}
+                    >
+                      {f.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="flex overflow-x-auto gap-2 pb-1 scrollbar-none -mx-1 px-1">
+                {orderedFloors.map((floor) => (
+                  <a
+                    key={floor.id}
+                    href={`#tenants-level-${floor.level}`}
+                    className="px-3.5 py-2 min-h-[40px] inline-flex items-center rounded-xl bg-slate-50 hover:bg-blue-50 border border-slate-200 hover:border-blue-900 text-xs font-bold text-slate-800 whitespace-nowrap transition shrink-0"
+                  >
+                    Level {floor.level} • {floor.labelBn}
+                  </a>
+                ))}
               </div>
             </div>
 
-            {/* Floor wise tenant cards */}
+            {/* Floor wise tenant & document cards (Level 1 -> Level 7) */}
             <div className="space-y-6">
-              {floors.map((floor) => {
-                const floorFlats = floor.flats || [];
+              {orderedFloors.map((floor) => {
+                const rawFloorFlats = floor.flats || [];
+                const floorFlats = rawFloorFlats.filter((flat: any) => {
+                  const activeLease = flat.leases?.find(
+                    (l: any) => l.status === 'ACTIVE' && l.tenant?.isActive
+                  );
+                  const tenant =
+                    activeLease?.tenant ||
+                    tenants.find((t: any) => t.flatId === flat.id && t.isActive) ||
+                    null;
+                  const hasActiveTenant = Boolean(tenant && tenant.isActive);
+                  const flatDocs = flat.documents || tenant?.documents || [];
+
+                  if (tenantStatusFilter === 'OCCUPIED' && !hasActiveTenant) return false;
+                  if (tenantStatusFilter === 'VACANT' && (hasActiveTenant || flat.type === 'OWNER')) return false;
+                  if (tenantStatusFilter === 'DOCS' && flatDocs.length === 0) return false;
+
+                  if (tenantSearch.trim()) {
+                    const q = tenantSearch.trim().toLowerCase();
+                    const unitLabel = formatUnitLabel(flat, 'bn').toLowerCase();
+                    const code = (flat.code || '').toLowerCase();
+                    const nameBn = (tenant?.fullNameBn || '').toLowerCase();
+                    const nameEn = (tenant?.fullNameEn || '').toLowerCase();
+                    const phone = (tenant?.phone || '').toLowerCase();
+                    const nid = (tenant?.nationalId || '').toLowerCase();
+                    if (
+                      !unitLabel.includes(q) &&
+                      !code.includes(q) &&
+                      !nameBn.includes(q) &&
+                      !nameEn.includes(q) &&
+                      !phone.includes(q) &&
+                      !nid.includes(q)
+                    ) {
+                      return false;
+                    }
+                  }
+                  return true;
+                });
+
+                if ((tenantSearch.trim() || tenantStatusFilter !== 'ALL') && floorFlats.length === 0) {
+                  return null;
+                }
 
                 return (
-                  <div key={floor.id} className="bg-white rounded-3xl p-5 sm:p-6 border border-slate-200 shadow-xs">
+                  <div
+                    key={floor.id}
+                    id={`tenants-level-${floor.level}`}
+                    className="bg-white rounded-2xl sm:rounded-3xl p-4 sm:p-6 border border-slate-200 shadow-xs scroll-mt-32"
+                  >
                     <div className="flex items-center justify-between pb-3 border-b border-slate-100 mb-4">
                       <div className="flex items-center gap-2">
                         <span className="px-3 py-1 rounded-xl bg-blue-900 text-white font-black text-xs">
@@ -1520,17 +2380,40 @@ export default function AdminDashboardPage() {
                         <h4 className="font-black text-base text-slate-900">{floor.labelBn}</h4>
                         <span className="text-xs text-slate-400">({floor.labelEn})</span>
                       </div>
+                      <span className="text-xs font-semibold text-slate-500">
+                        {toBanglaDigits(floorFlats.length)} টি ইউনিট
+                      </span>
                     </div>
 
+                    {floorFlats.length === 0 ? (
+                      <div className="p-5 rounded-2xl bg-slate-50 border border-dashed border-slate-300 text-center text-xs text-slate-600 font-semibold">
+                        {floor.isRooftop
+                          ? 'ছাদ (Rooftop Common Space) — ভবনের কমন স্পেস; এখানে কোনো ভাড়াটিয়া ইউনিট নেই।'
+                          : 'এই তলায় কোনো ইউনিট নেই।'}
+                      </div>
+                    ) : (
                     <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
                       {floorFlats.map((flat: any) => {
                         const isOwner = flat.type === 'OWNER';
-                        const activeLease = flat.leases?.find((l: any) => l.status === 'ACTIVE' && l.tenant?.isActive);
+                        const isShop = isShopUnit(flat);
+                        const activeLease = flat.leases?.find(
+                          (l: any) => l.status === 'ACTIVE' && l.tenant?.isActive
+                        );
                         const tenant =
                           activeLease?.tenant ||
                           tenants.find((t: any) => t.flatId === flat.id && t.isActive) ||
                           null;
                         const hasActiveTenant = Boolean(tenant && tenant.isActive);
+                        const unitLabel = formatUnitLabel(flat, 'bn');
+                        const advanceVal =
+                          tenant?.advanceAmount ??
+                          activeLease?.securityDeposit ??
+                          tenant?.leases?.[0]?.securityDeposit ??
+                          0;
+
+                        // Documents linked to this flat or tenant
+                        const flatDocs: AdminDocItem[] =
+                          flat.documents || tenant?.documents || [];
 
                         return (
                           <div
@@ -1539,8 +2422,9 @@ export default function AdminDashboardPage() {
                           >
                             <div>
                               <div className="flex items-center justify-between pb-3 border-b border-slate-200 mb-3">
-                                <span className="px-3 py-1 rounded-xl bg-blue-900 text-white font-black text-sm">
-                                  ফ্ল্যাট {flat.code}
+                                <span className="px-3 py-1 rounded-xl bg-blue-900 text-white font-black text-sm inline-flex items-center gap-1.5">
+                                  {isShop && <Store className="w-3.5 h-3.5 text-amber-300" />}
+                                  <span>{unitLabel}</span>
                                 </span>
                                 <span
                                   className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full border ${
@@ -1551,7 +2435,11 @@ export default function AdminDashboardPage() {
                                       : 'bg-amber-50 text-amber-900 border-amber-300'
                                   }`}
                                 >
-                                  {isOwner ? 'মালিক' : hasActiveTenant ? 'উঠা (বর্তমান)' : 'নামা (খালি)'}
+                                  {isOwner
+                                    ? 'মালিক'
+                                    : hasActiveTenant
+                                    ? 'উঠা (বর্তমান)'
+                                    : 'নামা (খালি)'}
                                 </span>
                               </div>
 
@@ -1581,7 +2469,9 @@ export default function AdminDashboardPage() {
                                           {tenant.phone}
                                         </a>
                                         <a
-                                          href={`https://wa.me/88${tenant.phone?.replace(/[^0-9]/g, '')}`}
+                                          href={`https://api.whatsapp.com/send?phone=${normalizeWhatsAppPhone(
+                                            tenant.phone
+                                          )}`}
                                           target="_blank"
                                           rel="noopener noreferrer"
                                           className="text-emerald-600 hover:text-emerald-700"
@@ -1592,6 +2482,13 @@ export default function AdminDashboardPage() {
                                       </div>
                                     </div>
 
+                                    {tenant.altPhone && (
+                                      <div className="flex justify-between">
+                                        <span className="text-slate-500">বিকল্প মোবাইল:</span>
+                                        <strong className="text-slate-800 font-mono">{tenant.altPhone}</strong>
+                                      </div>
+                                    )}
+
                                     {/* NID Field */}
                                     <div className="p-2 bg-white rounded-xl border border-slate-200">
                                       <span className="text-[11px] font-bold text-slate-500 block mb-0.5 flex items-center gap-1">
@@ -1599,7 +2496,7 @@ export default function AdminDashboardPage() {
                                         <span>জাতীয় পরিচয়পত্র / NID নম্বর:</span>
                                       </span>
                                       <span className="font-mono font-bold text-slate-900 text-xs">
-                                        {tenant.nationalId || 'নথি আপলোড বাকি (তথ্য এডিটে যুক্ত করুন)'}
+                                        {tenant.nationalId || 'নম্বর যুক্ত করা হয়নি (এডিটে যুক্ত করুন)'}
                                       </span>
                                     </div>
 
@@ -1610,22 +2507,24 @@ export default function AdminDashboardPage() {
 
                                     <div className="flex justify-between">
                                       <span className="text-slate-500">পরিবারের সদস্য:</span>
-                                      <strong className="text-slate-900">{tenant.familyMembersCount || 1} জন</strong>
+                                      <strong className="text-slate-900">
+                                        {toBanglaDigits(tenant.familyMembersCount || 1)} জন
+                                      </strong>
                                     </div>
 
                                     <div className="flex justify-between">
                                       <span className="text-slate-500">ওঠার তারিখ (Move In):</span>
                                       <strong className="text-slate-900">
-                                        {tenant.moveInDate ? new Date(tenant.moveInDate).toLocaleDateString() : '—'}
+                                        {tenant.moveInDate
+                                          ? new Date(tenant.moveInDate).toLocaleDateString('bn-BD')
+                                          : '—'}
                                       </strong>
                                     </div>
 
                                     <div className="flex justify-between">
-                                      <span className="text-slate-500">অগ্রিম জামানত (Advance Given):</span>
-                                      <strong className="text-emerald-700 font-mono font-bold">
-                                        {(activeLease?.securityDeposit || tenant.leases?.[0]?.securityDeposit)
-                                          ? `৳${Number(activeLease?.securityDeposit || tenant.leases?.[0]?.securityDeposit).toLocaleString('en-IN')}`
-                                          : '—'}
+                                      <span className="text-slate-500">অগ্রিম জামানত (Advance):</span>
+                                      <strong className="text-emerald-700 font-mono font-black">
+                                        {advanceVal > 0 ? formatMoney(advanceVal) : '৳০'}
                                       </strong>
                                     </div>
 
@@ -1640,58 +2539,92 @@ export default function AdminDashboardPage() {
                                   </div>
                                 </div>
                               ) : (
-                                /* Vacant flat: Blank info details shown as requested by admin */
                                 <div className="space-y-2 text-xs">
                                   <div>
                                     <h5 className="font-bold text-slate-400 text-base italic">
-                                      কোনো ভাড়াটিয়া নেই (খালি ফ্ল্যাট)
+                                      কোনো ভাড়াটিয়া নেই (খালি)
                                     </h5>
                                     <span className="text-[11px] text-slate-400 block font-sans">
                                       No Active Tenant • Ready for New Tenant
                                     </span>
                                   </div>
 
-                                  <div className="pt-2 border-t border-slate-200 space-y-1.5 text-slate-400">
-                                    <div className="flex items-center justify-between">
+                                  <div className="pt-2 border-t border-slate-200 space-y-1 text-slate-400">
+                                    <div className="flex justify-between">
                                       <span>মোবাইল নম্বর:</span>
                                       <span className="font-mono font-bold">—</span>
                                     </div>
-
-                                    <div className="p-2 bg-slate-100/80 rounded-xl border border-dashed border-slate-300">
-                                      <span className="text-[11px] font-bold text-slate-400 block mb-0.5 flex items-center gap-1">
-                                        <FileBadge className="w-3.5 h-3.5 text-slate-400" />
-                                        <span>জাতীয় পরিচয়পত্র / NID বিবরণ:</span>
-                                      </span>
-                                      <span className="font-mono text-slate-400 text-xs italic">
-                                        তথ্য খালি (নতুন ভাড়াটিয়া যুক্ত করুন)
-                                      </span>
-                                    </div>
-
-                                    <div className="flex justify-between">
-                                      <span>পেশা:</span>
-                                      <strong className="text-slate-400">—</strong>
-                                    </div>
-
-                                    <div className="flex justify-between">
-                                      <span>পরিবারের সদস্য:</span>
-                                      <strong className="text-slate-400">—</strong>
-                                    </div>
-
                                     <div className="flex justify-between">
                                       <span>ওঠার তারিখ (Move In):</span>
-                                      <strong className="text-slate-400">—</strong>
+                                      <span>—</span>
                                     </div>
-
                                     <div className="flex justify-between">
-                                      <span>অগ্রিম জামানত (Advance Given):</span>
-                                      <strong className="text-slate-400">—</strong>
-                                    </div>
-
-                                    <div>
-                                      <span className="block text-[11px]">স্থায়ী ঠিকানা:</span>
-                                      <span className="font-medium text-[11px] italic text-slate-400">—</span>
+                                      <span>অগ্রিম জামানত (Advance):</span>
+                                      <span>—</span>
                                     </div>
                                   </div>
+                                </div>
+                              )}
+
+                              {/* Admin-Only Documents Section (Available for EVERY unit!) */}
+                              {!isOwner && (
+                                <div className="mt-3 p-3 bg-white rounded-xl border border-slate-200 space-y-2">
+                                  <div className="flex items-center justify-between gap-2">
+                                    <span className="text-[11px] font-black text-blue-950 flex items-center gap-1">
+                                      <Lock className="w-3 h-3 text-blue-900" />
+                                      <span>সংযুক্ত নথিপত্র (Admin Only)</span>
+                                    </span>
+                                    <button
+                                      type="button"
+                                      onClick={() => openDocUploadModal(flat, tenant)}
+                                      className="px-2.5 py-1.5 min-h-[34px] rounded-lg bg-blue-900 hover:bg-blue-800 text-white font-bold text-[11px] inline-flex items-center gap-1 cursor-pointer transition"
+                                    >
+                                      <Upload className="w-3.5 h-3.5 text-amber-300" />
+                                      <span>আপলোড</span>
+                                    </button>
+                                  </div>
+
+                                  {flatDocs.length === 0 ? (
+                                    <p className="text-[10px] text-slate-400 italic">
+                                      এখনো কোনো নথি আপলোড করা হয়নি (JPG, PNG, PDF বা যেকোনো ফরম্যাট)।
+                                    </p>
+                                  ) : (
+                                    <div className="space-y-1.5 max-h-40 overflow-y-auto">
+                                      {flatDocs.map((doc) => (
+                                        <div
+                                          key={doc.id}
+                                          className="flex items-center justify-between gap-2 p-2 rounded-lg bg-slate-50 border border-slate-200 text-[11px]"
+                                        >
+                                          <div className="min-w-0">
+                                            <span className="font-bold text-slate-900 block truncate">
+                                              {doc.fileName}
+                                            </span>
+                                            <span className="text-[10px] text-slate-500 block">
+                                              {DOC_TYPE_LABELS[doc.type] || doc.type}
+                                            </span>
+                                          </div>
+                                          <div className="flex items-center gap-1.5 shrink-0">
+                                            <button
+                                              type="button"
+                                              onClick={() => setViewingDoc({ doc, unitLabel })}
+                                              className="p-2 min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg bg-blue-100 hover:bg-blue-200 text-blue-900 cursor-pointer"
+                                              title="নথি দেখুন (শুধুমাত্র অ্যাডমিন)"
+                                            >
+                                              <Eye className="w-4 h-4" />
+                                            </button>
+                                            <button
+                                              type="button"
+                                              onClick={() => handleDeleteDocument(doc, unitLabel)}
+                                              className="p-2 min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg bg-rose-100 hover:bg-rose-200 text-rose-700 cursor-pointer"
+                                              title="নথি মুছুন"
+                                            >
+                                              <Trash2 className="w-4 h-4" />
+                                            </button>
+                                          </div>
+                                        </div>
+                                      ))}
+                                    </div>
+                                  )}
                                 </div>
                               )}
                             </div>
@@ -1701,10 +2634,9 @@ export default function AdminDashboardPage() {
                                 <div className="grid grid-cols-2 gap-2">
                                   <button
                                     onClick={() => openTenantEditModal(flat)}
-                                    className="py-2 px-2 bg-white hover:bg-slate-100 border border-slate-300 rounded-xl text-slate-900 font-bold text-xs transition cursor-pointer flex items-center justify-center gap-1"
-                                    title="তথ্য ও NID এডিট বা নতুন তথ্য দিন"
+                                    className="py-2.5 px-2 min-h-[42px] bg-white hover:bg-slate-100 border border-slate-300 rounded-xl text-slate-900 font-bold text-xs transition cursor-pointer flex items-center justify-center gap-1"
                                   >
-                                    <Edit className="w-3.5 h-3.5 text-blue-900" />
+                                    <Edit className="w-3.5 h-3.5 text-blue-900 shrink-0" />
                                     <span>তথ্য ও NID এডিট</span>
                                   </button>
 
@@ -1712,21 +2644,19 @@ export default function AdminDashboardPage() {
                                     <button
                                       type="button"
                                       onClick={() => requestOccupancyChange(tenant, false, flat)}
-                                      className="py-2 px-2 rounded-xl font-bold text-xs transition cursor-pointer flex items-center justify-center gap-1 border bg-amber-50 hover:bg-amber-100 text-amber-950 border-amber-300"
-                                      title="ভাড়াটিয়া নামা ও পূর্বের তথ্য খালি করুন"
+                                      className="py-2.5 px-2 min-h-[42px] rounded-xl font-bold text-xs transition cursor-pointer flex items-center justify-center gap-1 border bg-amber-50 hover:bg-amber-100 text-amber-950 border-amber-300"
                                     >
-                                      <UserX className="w-3.5 h-3.5 text-amber-700" />
+                                      <UserX className="w-3.5 h-3.5 text-amber-700 shrink-0" />
                                       <span>নামা (Vacate)</span>
                                     </button>
                                   ) : (
                                     <button
                                       type="button"
                                       onClick={() => openTenantEditModal(flat)}
-                                      className="py-2 px-2 rounded-xl font-bold text-xs transition cursor-pointer flex items-center justify-center gap-1 border bg-emerald-50 hover:bg-emerald-100 text-emerald-950 border-emerald-300"
-                                      title="নতুন ভাড়াটিয়া তুলুন ও তথ্য ইনপুট দিন"
+                                      className="py-2.5 px-2 min-h-[42px] rounded-xl font-bold text-xs transition cursor-pointer flex items-center justify-center gap-1 border bg-emerald-50 hover:bg-emerald-100 text-emerald-950 border-emerald-300"
                                     >
-                                      <UserCheck className="w-3.5 h-3.5 text-emerald-700" />
-                                      <span>+ নতুন ভাড়াটিয়া (উঠা)</span>
+                                      <UserCheck className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+                                      <span>+ নতুন ভাড়াটিয়া</span>
                                     </button>
                                   )}
                                 </div>
@@ -1736,6 +2666,7 @@ export default function AdminDashboardPage() {
                         );
                       })}
                     </div>
+                    )}
                   </div>
                 );
               })}
@@ -1745,73 +2676,114 @@ export default function AdminDashboardPage() {
       </main>
 
       {/* ========================================================================= */}
-      {/* MODAL 1: RENT EDIT MODAL (IMMEDIATE WEBSITE UPDATE)                       */}
+      {/* MODAL 1: UNIFIED UNIT CHARGES MODAL (Rent, Lift, Current Bill, Parking)   */}
       {/* ========================================================================= */}
-      {rentEditModalOpen && targetRentFlat && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-3 sm:p-4 backdrop-blur-xs overflow-y-auto">
-          <div className="bg-white rounded-2xl sm:rounded-3xl p-5 sm:p-8 max-w-md w-full shadow-2xl border border-slate-200 my-auto max-h-[94vh] overflow-y-auto">
+      {chargeEditModalOpen && targetChargeFlat && (
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/60 p-0 sm:p-4 backdrop-blur-xs overflow-y-auto">
+          <div className="bg-white rounded-t-3xl sm:rounded-3xl p-4 sm:p-8 max-w-md w-full shadow-2xl border border-slate-200 sm:my-auto max-h-[92dvh] sm:max-h-[94vh] overflow-y-auto overscroll-contain safe-pb">
             <div className="flex items-center justify-between pb-4 border-b border-slate-200 mb-5">
               <div className="flex items-center gap-2">
                 <Edit className="w-5 h-5 text-emerald-700 shrink-0" />
                 <h3 className="font-black text-base sm:text-lg text-slate-900">
-                  মূল ভাড়া পরিবর্তন — ফ্ল্যাট {targetRentFlat.code}
+                  ভাড়া ও চার্জ নির্ধারণ — {formatUnitLabel(targetChargeFlat, 'bn')}
                 </h3>
               </div>
               <button
-                onClick={() => setRentEditModalOpen(false)}
+                onClick={() => setChargeEditModalOpen(false)}
                 className="text-slate-400 hover:text-slate-600 font-bold text-base p-1.5 cursor-pointer"
               >
                 ✕
               </button>
             </div>
 
-            <form onSubmit={handleSaveBaseRent} className="space-y-4">
-              <div className="p-3.5 rounded-2xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-950 font-medium leading-relaxed">
-                <span className="font-bold block text-emerald-900 mb-0.5">তাৎক্ষণিক আপডেট নির্দেশিকা:</span>
-                এখানে নতুন যে মাসিক ভাড়া সংরক্ষণ করবেন, তা সাঈদী টাওয়ারের মূল ওয়েবসাইটে এবং ডাটাবেজে সাথে সাথে আপডেট হবে।
+            <form onSubmit={handleSaveUnitCharges} className="space-y-4">
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  মূল ভাড়া (Base Rent - ৳)
+                </label>
+                <input
+                  type="number"
+                  min="0"
+                  required
+                  value={chargeEditForm.baseRent}
+                  onChange={(e) =>
+                    setChargeEditForm({ ...chargeEditForm, baseRent: Number(e.target.value) })
+                  }
+                  className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-base font-black text-slate-900 focus:bg-white focus:ring-2 focus:ring-emerald-600 focus:outline-none font-mono"
+                />
               </div>
 
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1">
-                  ফ্ল্যাট {targetRentFlat.code} এর নতুন মূল ভাড়া (টাকা / BDT):
+                  লিফট ফি (Lift Fee - ৳)
                 </label>
-                <div className="relative">
-                  <span className="absolute inset-y-0 left-0 pl-3.5 flex items-center text-slate-500 font-bold text-base">
-                    ৳
-                  </span>
+                <input
+                  type="number"
+                  min="0"
+                  required
+                  value={chargeEditForm.liftFee}
+                  onChange={(e) =>
+                    setChargeEditForm({ ...chargeEditForm, liftFee: Number(e.target.value) })
+                  }
+                  className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-base font-bold text-amber-800 focus:bg-white focus:ring-2 focus:ring-amber-500 focus:outline-none font-mono"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-cyan-900 mb-1 flex items-center gap-1">
+                    <Zap className="w-3.5 h-3.5" />
+                    <span>কারেন্ট বিল (৳)</span>
+                  </label>
                   <input
                     type="number"
-                    min="1000"
-                    step="500"
+                    min="0"
                     required
-                    value={newBaseRent}
-                    onChange={(e) => setNewBaseRent(Number(e.target.value))}
-                    className="w-full pl-9 pr-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-lg font-black text-slate-900 focus:bg-white focus:ring-2 focus:ring-emerald-600 focus:outline-none"
+                    value={chargeEditForm.currentBill}
+                    onChange={(e) =>
+                      setChargeEditForm({ ...chargeEditForm, currentBill: Number(e.target.value) })
+                    }
+                    className="w-full px-3 py-2.5 bg-cyan-50/50 border border-cyan-300 rounded-xl text-sm font-black text-cyan-950 focus:bg-white focus:ring-2 focus:ring-cyan-600 focus:outline-none font-mono"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-indigo-900 mb-1 flex items-center gap-1">
+                    <Car className="w-3.5 h-3.5" />
+                    <span>পার্কিং চার্জ (৳)</span>
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    required
+                    value={chargeEditForm.parkingCharge}
+                    onChange={(e) =>
+                      setChargeEditForm({
+                        ...chargeEditForm,
+                        parkingCharge: Number(e.target.value),
+                      })
+                    }
+                    className="w-full px-3 py-2.5 bg-indigo-50/50 border border-indigo-300 rounded-xl text-sm font-black text-indigo-950 focus:bg-white focus:ring-2 focus:ring-indigo-600 focus:outline-none font-mono"
                   />
                 </div>
               </div>
 
-              <div className="p-3 bg-slate-50 rounded-xl text-xs space-y-1 text-slate-600 border border-slate-200">
-                <div className="flex justify-between">
-                  <span>বর্তমান মূল ভাড়া:</span>
-                  <strong className="text-slate-700 font-mono">{formatMoney(targetRentFlat.baseRent)}</strong>
-                </div>
-                <div className="flex justify-between">
-                  <span>ফ্ল্যাটের বর্তমান লিফট ফি:</span>
-                  <strong className="text-slate-700 font-mono">{formatMoney(targetRentFlat.liftFee)}</strong>
-                </div>
-                <div className="pt-1 border-t border-slate-200 flex justify-between text-slate-900 font-bold">
-                  <span>নতুন সর্বমোট মাসিক দাবি:</span>
-                  <strong className="text-emerald-700 font-mono text-sm">
-                    {formatMoney(Number(newBaseRent) + targetRentFlat.liftFee)}
-                  </strong>
-                </div>
+              <div className="p-3 bg-slate-900 text-white rounded-xl text-xs flex justify-between items-center">
+                <span>মোট মাসিক নির্ধারিত চার্জ:</span>
+                <strong className="font-mono text-base text-amber-300">
+                  {formatMoney(
+                    Number(chargeEditForm.baseRent || 0) +
+                      Number(chargeEditForm.liftFee || 0) +
+                      Number(chargeEditForm.currentBill || 0) +
+                      Number(chargeEditForm.parkingCharge || 0)
+                  )}
+                </strong>
               </div>
 
               <div className="pt-2 flex items-center gap-3">
                 <button
                   type="button"
-                  onClick={() => setRentEditModalOpen(false)}
+                  onClick={() => setChargeEditModalOpen(false)}
                   className="flex-1 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-xl font-bold text-xs transition cursor-pointer min-h-[44px]"
                 >
                   বাতিল
@@ -1819,68 +2791,6 @@ export default function AdminDashboardPage() {
                 <button
                   type="submit"
                   className="flex-1 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl font-black text-xs transition shadow cursor-pointer min-h-[44px]"
-                >
-                  সংরক্ষণ ও মূল সাইটে প্রকাশ
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* ========================================================================= */}
-      {/* MODAL 2: SINGLE LIFT FEE MODAL                                            */}
-      {/* ========================================================================= */}
-      {liftEditModalOpen && targetLiftFlat && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-3 sm:p-4 backdrop-blur-xs overflow-y-auto">
-          <div className="bg-white rounded-2xl sm:rounded-3xl p-5 sm:p-8 max-w-md w-full shadow-2xl border border-slate-200 my-auto max-h-[94vh] overflow-y-auto">
-            <div className="flex items-center justify-between pb-4 border-b border-slate-200 mb-5">
-              <div className="flex items-center gap-2">
-                <Sliders className="w-5 h-5 text-amber-600 shrink-0" />
-                <h3 className="font-black text-base sm:text-lg text-slate-900">
-                  লিফট ফি নির্ধারণ — ফ্ল্যাট {targetLiftFlat.code}
-                </h3>
-              </div>
-              <button
-                onClick={() => setLiftEditModalOpen(false)}
-                className="text-slate-400 hover:text-slate-600 font-bold text-base p-1.5 cursor-pointer"
-              >
-                ✕
-              </button>
-            </div>
-
-            <form onSubmit={handleSaveSingleLiftFee} className="space-y-4">
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  মাসিক লিফট ফি (টাকা / BDT):
-                </label>
-                <div className="relative">
-                  <span className="absolute inset-y-0 left-0 pl-3.5 flex items-center text-slate-500 font-bold text-base">
-                    ৳
-                  </span>
-                  <input
-                    type="number"
-                    min="0"
-                    step="50"
-                    required
-                    value={singleLiftFee}
-                    onChange={(e) => setSingleLiftFee(Number(e.target.value))}
-                    className="w-full pl-9 pr-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-base font-bold text-slate-900 focus:bg-white focus:ring-2 focus:ring-amber-500 focus:outline-none"
-                  />
-                </div>
-              </div>
-
-              <div className="pt-2 flex items-center gap-3">
-                <button
-                  type="button"
-                  onClick={() => setLiftEditModalOpen(false)}
-                  className="flex-1 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-xl font-bold text-xs transition cursor-pointer min-h-[44px]"
-                >
-                  বাতিল
-                </button>
-                <button
-                  type="submit"
-                  className="flex-1 py-2.5 bg-amber-500 hover:bg-amber-600 text-slate-950 rounded-xl font-black text-xs transition shadow cursor-pointer min-h-[44px]"
                 >
                   সংরক্ষণ করুন
                 </button>
@@ -1891,65 +2801,117 @@ export default function AdminDashboardPage() {
       )}
 
       {/* ========================================================================= */}
-      {/* MODAL 3: DUE CLEARANCE & PARTIAL PAYMENT MODAL                           */}
+      {/* MODAL 2: MANUAL বকেয়া & DUE CLEARANCE MODAL                              */}
       {/* ========================================================================= */}
-      {dueClearModalOpen && targetDueFlat && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-3 sm:p-4 backdrop-blur-xs overflow-y-auto">
-          <div className="bg-white rounded-2xl sm:rounded-3xl p-5 sm:p-8 max-w-md w-full shadow-2xl border border-slate-200 my-auto max-h-[94vh] overflow-y-auto">
+      {dueModalOpen && targetDueFlat && (
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/60 p-0 sm:p-4 backdrop-blur-xs overflow-y-auto">
+          <div className="bg-white rounded-t-3xl sm:rounded-3xl p-4 sm:p-8 max-w-md w-full shadow-2xl border border-slate-200 sm:my-auto max-h-[92dvh] sm:max-h-[94vh] overflow-y-auto overscroll-contain safe-pb">
             <div className="flex items-center justify-between pb-4 border-b border-slate-200 mb-5">
               <div className="flex items-center gap-2">
-                <CreditCard className="w-5 h-5 text-blue-900 shrink-0" />
+                <Wallet className="w-5 h-5 text-blue-900 shrink-0" />
                 <h3 className="font-black text-base sm:text-lg text-slate-900">
-                  বকেয়া সমন্বয় — ফ্ল্যাট {targetDueFlat.code}
+                  বকেয়া ব্যবস্থাপনা — {formatUnitLabel(targetDueFlat, 'bn')}
                 </h3>
               </div>
               <button
-                onClick={() => setDueClearModalOpen(false)}
+                onClick={() => setDueModalOpen(false)}
                 className="text-slate-400 hover:text-slate-600 font-bold text-base p-1.5 cursor-pointer"
               >
                 ✕
               </button>
             </div>
 
-            <form onSubmit={handleDueClearSubmit} className="space-y-4">
+            {Number(targetDueFlat.pendingDueAlert || 0) > 0 && (
+              <div className="mb-4 p-3 rounded-2xl bg-amber-50 border border-amber-300 text-xs space-y-2">
+                <p className="font-black text-amber-950 flex items-center gap-1.5">
+                  <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+                  <span>সিস্টেম নোটিশ: অবশিষ্ট {formatMoney(targetDueFlat.pendingDueAlert)}</span>
+                </p>
+                <p className="text-amber-900 text-[11px]">{targetDueFlat.pendingDueNote}</p>
+                <button
+                  type="button"
+                  onClick={() => handleDismissDueAlert(targetDueFlat)}
+                  className="text-[11px] font-bold text-blue-900 hover:underline cursor-pointer"
+                >
+                  শুধু নোটিশটি বন্ধ করুন (Dismiss)
+                </button>
+              </div>
+            )}
+
+            <div className="mb-4 p-3 rounded-xl bg-slate-100 flex justify-between items-center text-xs">
+              <span className="font-bold text-slate-600">বর্তমান সংরক্ষিত বকেয়া:</span>
+              <strong className="font-mono font-black text-base text-red-700">
+                {formatMoney(Number(targetDueFlat.manualDue || 0))}
+              </strong>
+            </div>
+
+            <form onSubmit={handleDueSubmit} className="space-y-4">
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1.5">পরিশোধের ধরন</label>
+                <label className="block text-xs font-bold text-slate-700 mb-1.5">অ্যাকশন নির্বাচন করুন</label>
                 <div className="grid grid-cols-2 gap-2">
                   <button
                     type="button"
-                    onClick={() => setDueClearAction('CLEAR_ALL')}
+                    onClick={() => setDueAction('ADD')}
                     className={`py-2 px-3 rounded-xl text-xs font-bold border transition cursor-pointer ${
-                      dueClearAction === 'CLEAR_ALL'
-                        ? 'bg-emerald-600 text-white border-emerald-700 font-black shadow-xs'
+                      dueAction === 'ADD'
+                        ? 'bg-red-700 text-white border-red-800 font-black'
                         : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
                     }`}
                   >
-                    সম্পূর্ণ বকেয়া পরিশোধ (Clear All)
+                    + বকেয়া যোগ করুন
                   </button>
                   <button
                     type="button"
-                    onClick={() => setDueClearAction('PARTIAL')}
+                    onClick={() => setDueAction('SET')}
                     className={`py-2 px-3 rounded-xl text-xs font-bold border transition cursor-pointer ${
-                      dueClearAction === 'PARTIAL'
-                        ? 'bg-blue-900 text-white border-blue-950 font-black shadow-xs'
+                      dueAction === 'SET'
+                        ? 'bg-amber-600 text-white border-amber-700 font-black'
                         : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
                     }`}
                   >
-                    আংশিক পরিশোধ (Partial)
+                    নির্দিষ্ট বকেয়া সেট
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setDueAction('PARTIAL')}
+                    className={`py-2 px-3 rounded-xl text-xs font-bold border transition cursor-pointer ${
+                      dueAction === 'PARTIAL'
+                        ? 'bg-blue-900 text-white border-blue-950 font-black'
+                        : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                    }`}
+                  >
+                    আংশিক পরিশোধ
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setDueAction('CLEAR_ALL')}
+                    className={`py-2 px-3 rounded-xl text-xs font-bold border transition cursor-pointer ${
+                      dueAction === 'CLEAR_ALL'
+                        ? 'bg-emerald-600 text-white border-emerald-700 font-black'
+                        : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                    }`}
+                  >
+                    সম্পূর্ণ পরিশোধ
                   </button>
                 </div>
               </div>
 
-              {dueClearAction === 'PARTIAL' && (
+              {dueAction !== 'CLEAR_ALL' && (
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">পরিশোধের পরিমাণ (৳)</label>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    {dueAction === 'ADD'
+                      ? 'কত টাকা বকেয়া যোগ করবেন (৳)'
+                      : dueAction === 'SET'
+                      ? 'মোট বকেয়া নির্ধারণ করুন (৳)'
+                      : 'পরিশোধের পরিমাণ (৳)'}
+                  </label>
                   <input
                     type="number"
-                    min="1"
+                    min="0"
                     required
-                    value={partialPayAmount}
-                    onChange={(e) => setPartialPayAmount(Number(e.target.value))}
-                    className="w-full px-3 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-sm font-black text-slate-900 focus:bg-white focus:ring-2 focus:ring-blue-900 focus:outline-none"
+                    value={dueAmountInput}
+                    onChange={(e) => setDueAmountInput(Number(e.target.value))}
+                    className="w-full px-3 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-sm font-black text-slate-900 focus:bg-white focus:ring-2 focus:ring-blue-900 focus:outline-none font-mono"
                   />
                 </div>
               )}
@@ -1958,9 +2920,9 @@ export default function AdminDashboardPage() {
                 <label className="block text-xs font-bold text-slate-700 mb-1">নোট / বিবরণ (ঐচ্ছিক)</label>
                 <input
                   type="text"
-                  placeholder="যেমন: নগদ টাকা বা ব্যাংক জমা"
-                  value={dueClearNote}
-                  onChange={(e) => setDueClearNote(e.target.value)}
+                  placeholder="যেমন: পূর্বের মাসের বাকি অথবা নগদ জমা"
+                  value={dueNoteInput}
+                  onChange={(e) => setDueNoteInput(e.target.value)}
                   className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs font-semibold focus:bg-white focus:ring-2 focus:ring-blue-900 focus:outline-none"
                 />
               </div>
@@ -1968,7 +2930,7 @@ export default function AdminDashboardPage() {
               <div className="pt-2 flex items-center gap-3">
                 <button
                   type="button"
-                  onClick={() => setDueClearModalOpen(false)}
+                  onClick={() => setDueModalOpen(false)}
                   className="flex-1 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-xl font-bold text-xs transition cursor-pointer min-h-[44px]"
                 >
                   বাতিল
@@ -1986,24 +2948,22 @@ export default function AdminDashboardPage() {
       )}
 
       {/* ========================================================================= */}
-      {/* MODAL 4: TENANT & NID DETAILS EDIT MODAL                                  */}
+      {/* MODAL 3: TENANT & NID DETAILS EDIT MODAL                                  */}
       {/* ========================================================================= */}
       {tenantEditModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-3 sm:p-4 backdrop-blur-xs overflow-y-auto">
-          <div className="bg-white rounded-3xl p-6 sm:p-8 max-w-lg w-full shadow-2xl border border-slate-200 max-h-[94vh] overflow-y-auto my-auto">
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/60 p-0 sm:p-4 backdrop-blur-xs overflow-y-auto">
+          <div className="bg-white rounded-t-3xl sm:rounded-3xl p-4 sm:p-8 max-w-lg w-full shadow-2xl border border-slate-200 max-h-[92dvh] sm:max-h-[94vh] overflow-y-auto sm:my-auto overscroll-contain safe-pb">
             <div className="flex items-center justify-between pb-4 border-b border-slate-200 mb-5">
               <div className="flex items-center gap-2">
                 <Users className="w-5 h-5 text-blue-900 shrink-0" />
                 <div>
                   <h3 className="font-black text-base sm:text-lg text-slate-900">
                     {tenantEditForm.tenantId
-                      ? `ভাড়াটিয়া ও নথি এডিট — ফ্ল্যাট ${tenantEditForm.flatCode}`
-                      : `নতুন ভাড়াটিয়ার তথ্য ইনপুট — ফ্ল্যাট ${tenantEditForm.flatCode}`}
+                      ? `ভাড়াটিয়া ও নথি এডিট — ${tenantEditForm.flatLabel || tenantEditForm.flatCode}`
+                      : `নতুন ভাড়াটিয়ার তথ্য ইনপুট — ${tenantEditForm.flatLabel || tenantEditForm.flatCode}`}
                   </h3>
                   <p className="text-xs text-slate-500">
-                    {tenantEditForm.tenantId
-                      ? 'ভাড়াটিয়ার বর্তমান বিবরণ ও NID নম্বর হালনাগাদ করুন'
-                      : 'নতুন ভাড়াটিয়ার তথ্য দিন। সংরক্ষণের পর ফ্ল্যাটটি সরাসরি প্রস্তুত হবে।'}
+                    সংরক্ষিত সকল তথ্য, অগ্রিম ও ওঠার তারিখ অ্যাডমিন না মোছা পর্যন্ত স্থায়ী থাকবে।
                   </p>
                 </div>
               </div>
@@ -2077,9 +3037,6 @@ export default function AdminDashboardPage() {
                   onChange={(e) => setTenantEditForm({ ...tenantEditForm, nationalId: e.target.value })}
                   className="w-full px-3 py-2 bg-white border border-blue-300 rounded-xl text-xs font-mono font-bold text-slate-900 focus:ring-2 focus:ring-blue-900 focus:outline-none"
                 />
-                <span className="text-[10px] text-slate-500 mt-1 block">
-                  ভাড়াটিয়ার ১০ বা ১৭ ডিজিটের NID নম্বর বা ভেরিফিকেশন স্ট্যাটাস লিখুন
-                </span>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -2098,7 +3055,12 @@ export default function AdminDashboardPage() {
                     type="number"
                     min="1"
                     value={tenantEditForm.familyMembersCount}
-                    onChange={(e) => setTenantEditForm({ ...tenantEditForm, familyMembersCount: Number(e.target.value) })}
+                    onChange={(e) =>
+                      setTenantEditForm({
+                        ...tenantEditForm,
+                        familyMembersCount: Number(e.target.value),
+                      })
+                    }
                     className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs font-bold focus:bg-white focus:ring-2 focus:ring-blue-900 focus:outline-none"
                   />
                 </div>
@@ -2109,7 +3071,9 @@ export default function AdminDashboardPage() {
                 <input
                   type="text"
                   value={tenantEditForm.permanentAddress}
-                  onChange={(e) => setTenantEditForm({ ...tenantEditForm, permanentAddress: e.target.value })}
+                  onChange={(e) =>
+                    setTenantEditForm({ ...tenantEditForm, permanentAddress: e.target.value })
+                  }
                   className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs focus:bg-white focus:ring-2 focus:ring-blue-900 focus:outline-none"
                 />
               </div>
@@ -2122,21 +3086,24 @@ export default function AdminDashboardPage() {
                   <input
                     type="number"
                     min="0"
-                    placeholder="যেমন: ২০০০০"
+                    placeholder="যেমন: 20000"
                     value={tenantEditForm.advanceAmount}
-                    onChange={(e) => setTenantEditForm({ ...tenantEditForm, advanceAmount: e.target.value })}
+                    onChange={(e) =>
+                      setTenantEditForm({ ...tenantEditForm, advanceAmount: e.target.value })
+                    }
                     className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs font-mono font-bold focus:bg-white focus:ring-2 focus:ring-blue-900 focus:outline-none"
                   />
-                  <span className="text-[10px] text-slate-500 mt-0.5 block">
-                    ভাড়াটিয়ার জামানত (ভাড়াটিয়া নামলে স্বয়ংক্রিয়ভাবে মুছে যাবে)
-                  </span>
                 </div>
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">ওঠার তারিখ (Move In Date)</label>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    ওঠার তারিখ (Move In Date)
+                  </label>
                   <input
                     type="date"
                     value={tenantEditForm.moveInDate}
-                    onChange={(e) => setTenantEditForm({ ...tenantEditForm, moveInDate: e.target.value })}
+                    onChange={(e) =>
+                      setTenantEditForm({ ...tenantEditForm, moveInDate: e.target.value })
+                    }
                     className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs font-bold focus:bg-white focus:ring-2 focus:ring-blue-900 focus:outline-none"
                   />
                 </div>
@@ -2163,52 +3130,144 @@ export default function AdminDashboardPage() {
       )}
 
       {/* ========================================================================= */}
+      {/* MODAL 4: DOCUMENT UPLOAD MODAL (ANY FORMAT, ADMIN ONLY SAFE STORAGE)      */}
+      {/* ========================================================================= */}
+      {docUploadModalOpen && docUploadTarget && (
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/65 p-0 sm:p-4 backdrop-blur-xs overflow-y-auto">
+          <div className="bg-white rounded-t-3xl sm:rounded-3xl p-4 sm:p-6 max-w-md w-full shadow-2xl border border-slate-200 sm:my-auto max-h-[92dvh] sm:max-h-[94vh] overflow-y-auto overscroll-contain safe-pb">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-200 mb-4">
+              <div className="flex items-center gap-2">
+                <Upload className="w-5 h-5 text-blue-900" />
+                <div>
+                  <h3 className="font-black text-base text-slate-900">
+                    নথি আপলোড — {formatUnitLabel(docUploadTarget.flat, 'bn')}
+                  </h3>
+                  <p className="text-[11px] text-slate-500">
+                    JPG, PNG, PDF বা যেকোনো ফরম্যাট • শুধুমাত্র অ্যাডমিন দেখতে পারবেন
+                  </p>
+                </div>
+              </div>
+              <button
+                onClick={() => setDocUploadModalOpen(false)}
+                className="text-slate-400 hover:text-slate-600 font-bold text-base p-1 cursor-pointer"
+              >
+                ✕
+              </button>
+            </div>
+
+            <form onSubmit={handleUploadDocumentSubmit} className="space-y-4 text-xs">
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">নথির ধরন</label>
+                <select
+                  value={docUploadType}
+                  onChange={(e) => setDocUploadType(e.target.value)}
+                  className="w-full px-3 py-2.5 bg-slate-50 border border-slate-300 rounded-xl font-bold"
+                >
+                  <option value="NID_FRONT">NID (সামনের অংশ)</option>
+                  <option value="NID_BACK">NID (পিছনের অংশ)</option>
+                  <option value="AGREEMENT">ভাড়ার চুক্তিপত্র (Agreement)</option>
+                  <option value="POLICE_VERIFICATION">পুলিশ ভেরিফিকেশন</option>
+                  <option value="PHOTO">ভাড়াটিয়ার ছবি</option>
+                  <option value="OTHER">অন্যান্য ফাইল / ডকুমেন্ট</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">
+                  ফাইল নির্বাচন করুন (JPG, PNG, PDF বা যেকোনো ফরম্যাট) <span className="text-red-600">*</span>
+                </label>
+                <input
+                  type="file"
+                  required
+                  accept="*/*"
+                  onChange={(e) => setDocUploadFile(e.target.files?.[0] || null)}
+                  className="w-full px-3 py-2 bg-slate-50 border border-dashed border-blue-400 rounded-xl text-xs font-medium file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:bg-blue-900 file:text-white file:font-bold cursor-pointer"
+                />
+                {docUploadFile && (
+                  <p className="text-[11px] text-emerald-700 font-bold mt-1">
+                    নির্বাচিত: {docUploadFile.name} ({(docUploadFile.size / 1024).toFixed(1)} KB)
+                  </p>
+                )}
+              </div>
+
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">নোট (ঐচ্ছিক)</label>
+                <input
+                  type="text"
+                  placeholder="যেমন: মূল কপি যাচাইকৃত"
+                  value={docUploadNote}
+                  onChange={(e) => setDocUploadNote(e.target.value)}
+                  className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl"
+                />
+              </div>
+
+              <div className="pt-2 flex items-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => setDocUploadModalOpen(false)}
+                  className="flex-1 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-xl font-bold cursor-pointer"
+                >
+                  বাতিল
+                </button>
+                <button
+                  type="submit"
+                  disabled={isUploadingDoc || !docUploadFile}
+                  className="flex-1 py-2.5 bg-blue-900 hover:bg-blue-800 disabled:opacity-50 text-white rounded-xl font-black cursor-pointer flex items-center justify-center gap-1.5"
+                >
+                  <Upload className="w-3.5 h-3.5 text-amber-300" />
+                  <span>{isUploadingDoc ? 'আপলোড হচ্ছে...' : 'নিরাপদে সংরক্ষণ করুন'}</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ========================================================================= */}
       {/* MODAL 5: MANDATORY DOUBLE CONFIRMATION FOR "উঠা / নামা" (MOVE IN/OUT)      */}
       {/* ========================================================================= */}
       {occupancyConfirmModalOpen && targetTenantForOccupancy && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-3 sm:p-4 backdrop-blur-xs overflow-y-auto">
-          <div className="bg-white rounded-2xl sm:rounded-3xl p-5 sm:p-8 max-w-md w-full shadow-2xl border-2 border-amber-400 my-auto max-h-[94vh] overflow-y-auto animate-in fade-in zoom-in duration-150">
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/70 p-0 sm:p-4 backdrop-blur-xs overflow-y-auto">
+          <div className="bg-white rounded-t-3xl sm:rounded-3xl p-4 sm:p-8 max-w-md w-full shadow-2xl border-2 border-amber-400 sm:my-auto max-h-[92dvh] sm:max-h-[94vh] overflow-y-auto overscroll-contain safe-pb">
             <div className="w-12 h-12 rounded-2xl bg-amber-100 border border-amber-300 flex items-center justify-center mx-auto mb-4 text-amber-700">
               <AlertTriangle className="w-7 h-7" />
             </div>
 
             <div className="text-center space-y-2 mb-6">
-              <span className={`px-3 py-1 rounded-full font-black text-xs uppercase tracking-wider ${
-                newOccupancyState ? 'bg-emerald-100 text-emerald-900' : 'bg-rose-100 text-rose-900'
-              }`}>
+              <span
+                className={`px-3 py-1 rounded-full font-black text-xs uppercase tracking-wider ${
+                  newOccupancyState ? 'bg-emerald-100 text-emerald-900' : 'bg-rose-100 text-rose-900'
+                }`}
+              >
                 {newOccupancyState ? 'ভাড়াটিয়া উঠা নিশ্চিতকরণ' : 'ভাড়াটিয়া নামা ও তথ্য অপসারণ'}
               </span>
               <h3 className="text-lg font-black text-slate-900">
                 {newOccupancyState
-                  ? `আপনি কি ফ্ল্যাট ${targetTenantForOccupancy.flat?.code || targetTenantForOccupancy.flatCode || ''} এর ভাড়াটিয়াকে 'উঠা (বর্তমান)' করতে চান?`
+                  ? `আপনি কি ${formatUnitLabel(targetTenantForOccupancy.flat || { code: targetTenantForOccupancy.flatCode }, 'bn')} এর ভাড়াটিয়াকে 'উঠা (বর্তমান)' করতে চান?`
                   : `আপনি কি নিশ্চিতভাবে এই ভাড়াটিয়াকে 'নামা (খালি)' করতে চান?`}
               </h3>
               <p className="text-xs text-slate-600 leading-relaxed">
-                ফ্ল্যাট: <strong>{targetTenantForOccupancy.flat?.code || targetTenantForOccupancy.flatCode || ''}</strong> • বর্তমান ভাড়াটিয়া: <strong>{targetTenantForOccupancy.fullNameBn}</strong>
-                <br />
-                পরিবর্তিত নতুন অবস্থা: <strong className={newOccupancyState ? 'text-emerald-700' : 'text-rose-700 font-black'}>
-                  {newOccupancyState ? 'উঠা (সক্রিয় বসবাসরত)' : 'নামা (ফ্ল্যাট খালি / Vacated)'}
-                </strong>
+                ইউনিট:{' '}
+                <strong>
+                  {formatUnitLabel(targetTenantForOccupancy.flat || { code: targetTenantForOccupancy.flatCode }, 'bn')}
+                </strong>{' '}
+                • বর্তমান ভাড়াটিয়া: <strong>{targetTenantForOccupancy.fullNameBn}</strong>
               </p>
             </div>
 
-            <div className={`p-3.5 rounded-xl border text-xs font-medium mb-6 text-left ${
-              newOccupancyState
-                ? 'bg-emerald-50 border-emerald-200 text-emerald-950'
-                : 'bg-rose-50 border-rose-200 text-rose-950'
-            }`}>
+            <div
+              className={`p-3.5 rounded-xl border text-xs font-medium mb-6 text-left ${
+                newOccupancyState
+                  ? 'bg-emerald-50 border-emerald-200 text-emerald-950'
+                  : 'bg-rose-50 border-rose-200 text-rose-950'
+              }`}
+            >
               {newOccupancyState ? (
-                <p>এই পরিবর্তনের ফলে ফ্ল্যাটটির অবস্থা স্বয়ংক্রিয়ভাবে 'OCCUPIED' হিসেবে সিস্টেমে হালনাগাদ হবে।</p>
+                <p>এই পরিবর্তনের ফলে ইউনিটটির অবস্থা স্বয়ংক্রিয়ভাবে &apos;OCCUPIED&apos; হিসেবে হালনাগাদ হবে।</p>
               ) : (
-                <div className="space-y-1">
-                  <p className="font-black text-rose-900 flex items-center gap-1.5">
-                    <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
-                    <span>পূর্ববর্তী তথ্য অপসারণের নোটিশ:</span>
-                  </p>
-                  <p className="text-slate-700 leading-relaxed">
-                    'নামা' নিশ্চিত করলে এই ফ্ল্যাটের পূর্বের ভাড়াটিয়ার সংরক্ষিত যাবতীয় তথ্য ও অগ্রিম জামানত (Advance Given) সম্পূর্ণভাবে মুছে ফেলা হবে এবং ফ্ল্যাটটি খালি (VACANT) হবে, যাতে পরবর্তীতে নতুন ভাড়াটিয়ার হালনাগাদ তথ্য ইনপুট দেওয়া যায়।
-                  </p>
-                </div>
+                <p className="text-slate-700 leading-relaxed">
+                  &apos;নামা&apos; নিশ্চিত করলে এই ইউনিটের পূর্বের ভাড়াটিয়ার সংরক্ষিত তথ্য, নথি ও অগ্রিম জামানত সম্পূর্ণভাবে মুছে ফেলা হবে এবং ইউনিটটি খালি (VACANT) হবে।
+                </p>
               )}
             </div>
 
@@ -2224,9 +3283,7 @@ export default function AdminDashboardPage() {
                 type="button"
                 onClick={executeOccupancyChange}
                 className={`flex-1 py-3 rounded-xl font-black text-xs transition shadow cursor-pointer min-h-[44px] text-white ${
-                  newOccupancyState
-                    ? 'bg-emerald-600 hover:bg-emerald-700'
-                    : 'bg-rose-600 hover:bg-rose-700'
+                  newOccupancyState ? 'bg-emerald-600 hover:bg-emerald-700' : 'bg-rose-600 hover:bg-rose-700'
                 }`}
               >
                 {newOccupancyState ? 'হ্যাঁ, উঠা নিশ্চিত করুন' : 'হ্যাঁ, নামা ও তথ্য মুছুন'}
@@ -2237,19 +3294,21 @@ export default function AdminDashboardPage() {
       )}
 
       {/* ========================================================================= */}
-      {/* MODAL 6: CUSTOM BILL REPORT & PROFESSIONAL MONEY RECEIPT GENERATOR        */}
+      {/* MODAL 6: INVOICE & PROFESSIONAL MONEY RECEIPT GENERATOR                   */}
       {/* ========================================================================= */}
       {billReportModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-3 sm:p-4 backdrop-blur-xs overflow-y-auto">
-          <div className="bg-white rounded-3xl p-5 sm:p-8 max-w-xl w-full shadow-2xl border border-slate-200 max-h-[94vh] overflow-y-auto my-auto">
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/60 p-0 sm:p-4 backdrop-blur-xs overflow-y-auto">
+          <div className="bg-white rounded-t-3xl sm:rounded-3xl p-4 sm:p-8 max-w-xl w-full shadow-2xl border border-slate-200 max-h-[92dvh] sm:max-h-[94vh] overflow-y-auto sm:my-auto overscroll-contain safe-pb">
             <div className="flex items-center justify-between pb-4 border-b border-slate-200 mb-5">
               <div className="flex items-center gap-2">
                 <FileText className="w-5 h-5 text-blue-900 shrink-0" />
                 <div>
                   <h3 className="font-black text-base sm:text-lg text-slate-900">
-                    ফ্ল্যাট বিল রিপোর্ট ও মানি রিসিট তৈরি
+                    ভাড়ার রশিদ তৈরি
                   </h3>
-                  <p className="text-xs text-slate-500">ভাড়াটিয়ার নাম, তারিখ, চার্জ ও পূর্বের বকেয়াসহ ম্যানুয়াল নিয়ন্ত্রণ</p>
+                  <p className="text-xs text-slate-500">
+                    Tenants &amp; NID থেকে স্বয়ংক্রিয়ভাবে তথ্য যুক্ত হবে (অ্যাডমিন যেকোনো তথ্য পরিবর্তন করতে পারবেন)
+                  </p>
                 </div>
               </div>
               <button
@@ -2261,10 +3320,10 @@ export default function AdminDashboardPage() {
             </div>
 
             <form onSubmit={handleGenerateCustomBillAndReceipt} className="space-y-4">
-              {/* Flat Selection */}
+              {/* Unit Selection */}
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1">
-                  ফ্ল্যাট নির্বাচন করুন (Select Flat)
+                  ইউনিট নির্বাচন করুন (Select Unit)
                 </label>
                 <select
                   value={billForm.flatId}
@@ -2273,17 +3332,17 @@ export default function AdminDashboardPage() {
                 >
                   {rentableFlats.map((flat: any) => (
                     <option key={flat.id} value={flat.id}>
-                      ফ্ল্যাট {flat.code} ({flat.floor?.labelBn}) — মূল ভাড়া {formatMoney(flat.baseRent)} • লিফট {formatMoney(flat.liftFee)}
+                      {formatUnitLabel(flat, 'bn')} ({flat.floor?.labelBn}) — ভাড়া {formatMoney(flat.baseRent || 0)}
                     </option>
                   ))}
                 </select>
               </div>
 
-              {/* Tenant Name and Phone (Manual edit allowed) */}
+              {/* Tenant Name & Phone (Auto-filled from Tenants & NID, editable anytime) */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1">
-                    ভাড়াটিয়ার নাম (Tenant Name) <span className="text-red-500">*</span>
+                    ভাড়াটিয়ার নাম <span className="text-red-500">*</span>
                   </label>
                   <input
                     type="text"
@@ -2296,7 +3355,7 @@ export default function AdminDashboardPage() {
                 </div>
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1">
-                    ভাড়াটিয়ার মোবাইল নম্বর (Phone)
+                    মোবাইল নম্বর (সরাসরি পাঠানোর জন্য)
                   </label>
                   <input
                     type="text"
@@ -2308,21 +3367,21 @@ export default function AdminDashboardPage() {
                 </div>
               </div>
 
-              {/* Exact Date, Month, and Year for Receipt */}
+              {/* Optional Date, Mandatory Month & Year */}
               <div className="bg-slate-50 p-3.5 rounded-2xl border border-slate-200">
                 <label className="block text-xs font-bold text-slate-800 mb-2">
-                  রসিদে উল্লেখিত তারিখ, মাস ও বছর (Receipt Date):
+                  ইনভয়েসের মাস, বছর ও তারিখ (তারিখ বাধ্যতামূলক নয়):
                 </label>
                 <div className="grid grid-cols-3 gap-2">
                   <div>
-                    <span className="text-[11px] text-slate-500 block mb-1">তারিখ (দিন):</span>
+                    <span className="text-[11px] text-slate-500 block mb-1">তারিখ (ঐচ্ছিক):</span>
                     <input
                       type="number"
                       min="1"
                       max="31"
-                      required
+                      placeholder="ঐচ্ছিক"
                       value={billForm.day}
-                      onChange={(e) => setBillForm({ ...billForm, day: Number(e.target.value) })}
+                      onChange={(e) => setBillForm({ ...billForm, day: e.target.value })}
                       className="w-full px-2.5 py-2 bg-white border border-slate-300 rounded-lg text-sm font-bold text-center focus:ring-2 focus:ring-blue-900 focus:outline-none"
                     />
                   </div>
@@ -2355,183 +3414,236 @@ export default function AdminDashboardPage() {
                 </div>
               </div>
 
-              {/* Base Rent & Lift Fee */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {/* Base Rent, Lift Fee, Current Bill, Parking Charge */}
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">মূল ফ্ল্যাট ভাড়া (৳)</label>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">মূল ভাড়া (৳)</label>
                   <input
                     type="number"
                     min="0"
                     required
                     value={billForm.baseRent}
-                    onChange={(e) =>
+                    onChange={(e) => {
+                      const val = Number(e.target.value);
                       setBillForm({
                         ...billForm,
-                        baseRent: Number(e.target.value),
-                        paidAmount:
-                          Number(e.target.value) +
-                          billForm.liftFee +
-                          billForm.extraCharge +
-                          billForm.previousDue,
-                      })
-                    }
-                    className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-sm font-black text-slate-900 focus:bg-white focus:ring-2 focus:ring-blue-900 focus:outline-none"
+                        baseRent: val,
+                        paidAmount: String(
+                          val +
+                            billForm.liftFee +
+                            billForm.currentBill +
+                            billForm.parkingCharge +
+                            billForm.extraCharge +
+                            billForm.previousDue
+                        ),
+                      });
+                    }}
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-sm font-black font-mono"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">লিফট সার্ভিস চার্জ (৳)</label>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">লিফট ফি (৳)</label>
                   <input
                     type="number"
                     min="0"
                     required
                     value={billForm.liftFee}
-                    onChange={(e) =>
+                    onChange={(e) => {
+                      const val = Number(e.target.value);
                       setBillForm({
                         ...billForm,
-                        liftFee: Number(e.target.value),
-                        paidAmount:
+                        liftFee: val,
+                        paidAmount: String(
                           billForm.baseRent +
-                          Number(e.target.value) +
-                          billForm.extraCharge +
-                          billForm.previousDue,
-                      })
-                    }
-                    className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-sm font-black text-slate-900 focus:bg-white focus:ring-2 focus:ring-blue-900 focus:outline-none"
+                            val +
+                            billForm.currentBill +
+                            billForm.parkingCharge +
+                            billForm.extraCharge +
+                            billForm.previousDue
+                        ),
+                      });
+                    }}
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-sm font-black font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-cyan-900 mb-1">কারেন্ট বিল (৳)</label>
+                  <input
+                    type="number"
+                    min="0"
+                    value={billForm.currentBill}
+                    onChange={(e) => {
+                      const val = Number(e.target.value);
+                      setBillForm({
+                        ...billForm,
+                        currentBill: val,
+                        paidAmount: String(
+                          billForm.baseRent +
+                            billForm.liftFee +
+                            val +
+                            billForm.parkingCharge +
+                            billForm.extraCharge +
+                            billForm.previousDue
+                        ),
+                      });
+                    }}
+                    className="w-full px-3 py-2 bg-cyan-50/50 border border-cyan-300 rounded-xl text-sm font-black font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-indigo-900 mb-1">পার্কিং চার্জ (৳)</label>
+                  <input
+                    type="number"
+                    min="0"
+                    value={billForm.parkingCharge}
+                    onChange={(e) => {
+                      const val = Number(e.target.value);
+                      setBillForm({
+                        ...billForm,
+                        parkingCharge: val,
+                        paidAmount: String(
+                          billForm.baseRent +
+                            billForm.liftFee +
+                            billForm.currentBill +
+                            val +
+                            billForm.extraCharge +
+                            billForm.previousDue
+                        ),
+                      });
+                    }}
+                    className="w-full px-3 py-2 bg-indigo-50/50 border border-indigo-300 rounded-xl text-sm font-black font-mono"
                   />
                 </div>
               </div>
 
               {/* Extra / Hidden Charge Section */}
               <div className="p-3.5 bg-blue-50/60 rounded-2xl border border-blue-200 space-y-2.5">
-                <div className="flex items-center justify-between">
-                  <label className="text-xs font-black text-blue-950">
-                    অতিরিক্ত / হিডেন চার্জ (Extra Charge):
-                  </label>
-                  <span className="text-[10px] bg-blue-200/80 text-blue-900 font-bold px-2 py-0.5 rounded">
-                    ঐচ্ছিক চার্জ
-                  </span>
-                </div>
-
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                   <div>
-                    <span className="text-[11px] text-slate-600 block mb-1">চার্জের পরিমাণ (৳):</span>
+                    <span className="text-[11px] text-slate-700 font-bold block mb-1">
+                      অতিরিক্ত চার্জ (৳):
+                    </span>
                     <input
                       type="number"
                       min="0"
-                      placeholder="0"
                       value={billForm.extraCharge}
                       onChange={(e) => {
                         const val = Number(e.target.value);
                         setBillForm({
                           ...billForm,
                           extraCharge: val,
-                          paidAmount: billForm.baseRent + billForm.liftFee + val + billForm.previousDue,
+                          paidAmount: String(
+                            billForm.baseRent +
+                              billForm.liftFee +
+                              billForm.currentBill +
+                              billForm.parkingCharge +
+                              val +
+                              billForm.previousDue
+                          ),
                         });
                       }}
-                      className="w-full px-3 py-2 bg-white border border-blue-200 rounded-xl text-sm font-black text-slate-900 focus:ring-2 focus:ring-blue-900 focus:outline-none"
+                      className="w-full px-3 py-2 bg-white border border-blue-200 rounded-xl text-sm font-black font-mono"
                     />
                   </div>
                   <div>
-                    <span className="text-[11px] text-slate-600 block mb-1">চার্জের খাত / নাম:</span>
+                    <span className="text-[11px] text-slate-700 font-bold block mb-1">
+                      অতিরিক্ত চার্জের বিবরণ:
+                    </span>
                     <input
                       type="text"
-                      placeholder="যেমন: সার্ভিস / বিবিধ চার্জ"
                       value={billForm.extraChargeLabel}
                       onChange={(e) => setBillForm({ ...billForm, extraChargeLabel: e.target.value })}
-                      className="w-full px-3 py-2 bg-white border border-blue-200 rounded-xl text-xs font-semibold focus:ring-2 focus:ring-blue-900 focus:outline-none"
+                      className="w-full px-3 py-2 bg-white border border-blue-200 rounded-xl text-xs font-semibold"
                     />
                   </div>
                 </div>
-
-                <label className="flex items-center gap-2 pt-1 cursor-pointer text-xs font-bold text-blue-900">
-                  <input
-                    type="checkbox"
-                    checked={billForm.applyExtraToAll}
-                    onChange={(e) => setBillForm({ ...billForm, applyExtraToAll: e.target.checked })}
-                    className="w-4 h-4 rounded text-blue-900"
-                  />
-                  <span>ভবনের সকল ফ্ল্যাটেও এই অতিরিক্ত চার্জ প্রয়োগ করুন</span>
-                </label>
               </div>
 
-              {/* Previous Due (Admin set manually) */}
+              {/* Previous Due (Admin manual) */}
               <div>
                 <div className="flex items-center justify-between mb-1">
                   <label className="text-xs font-bold text-slate-700">
-                    পূর্বের বকেয়া (Previous Due — ম্যানুয়ালি নির্ধারিত):
+                    পূর্বের বকেয়া (Previous Due — ম্যানুয়াল এন্ট্রি):
                   </label>
                   <span className="text-[10px] text-amber-700 font-bold bg-amber-50 px-2 py-0.5 rounded border border-amber-200">
-                    ম্যানুয়াল এন্ট্রি
+                    অ্যাডমিন পরিবর্তনযোগ্য
                   </span>
                 </div>
-                <div className="relative">
-                  <span className="absolute inset-y-0 left-0 pl-3.5 flex items-center text-slate-500 font-bold text-base">
-                    ৳
-                  </span>
-                  <input
-                    type="number"
-                    min="0"
-                    value={billForm.previousDue}
-                    onChange={(e) => {
-                      const val = Number(e.target.value);
-                      setBillForm({
-                        ...billForm,
-                        previousDue: val,
-                        paidAmount: billForm.baseRent + billForm.liftFee + billForm.extraCharge + val,
-                      });
-                    }}
-                    className="w-full pl-9 pr-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-base font-black text-red-700 focus:bg-white focus:ring-2 focus:ring-blue-900 focus:outline-none font-mono"
-                  />
-                </div>
+                <input
+                  type="number"
+                  min="0"
+                  value={billForm.previousDue}
+                  onChange={(e) => {
+                    const val = Number(e.target.value);
+                    setBillForm({
+                      ...billForm,
+                      previousDue: val,
+                      paidAmount: String(
+                        billForm.baseRent +
+                          billForm.liftFee +
+                          billForm.currentBill +
+                          billForm.parkingCharge +
+                          billForm.extraCharge +
+                          val
+                      ),
+                    });
+                  }}
+                  className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-base font-black text-red-700 font-mono"
+                />
               </div>
 
               {/* Live Calculation Box */}
               {(() => {
                 const totalPayable =
-                  billForm.baseRent +
-                  billForm.liftFee +
-                  billForm.extraCharge +
-                  billForm.previousDue;
-                const balanceDue = Math.max(0, totalPayable - billForm.paidAmount);
+                  Number(billForm.baseRent || 0) +
+                  Number(billForm.liftFee || 0) +
+                  Number(billForm.currentBill || 0) +
+                  Number(billForm.parkingCharge || 0) +
+                  Number(billForm.extraCharge || 0) +
+                  Number(billForm.previousDue || 0);
+                const paidNum = billForm.paidAmount === '' ? 0 : Number(billForm.paidAmount);
+                const balanceDue = Math.max(0, totalPayable - paidNum);
 
                 return (
                   <div className="p-4 bg-slate-900 text-white rounded-2xl space-y-2 text-xs">
                     <div className="flex justify-between text-slate-300">
-                      <span>মূল ভাড়া + লিফট চার্জ:</span>
-                      <span className="font-mono font-bold">
-                        {formatMoney(billForm.baseRent + billForm.liftFee)}
+                      <span>সর্বমোট প্রদেয় বিল (Total Payable):</span>
+                      <span className="font-mono font-black text-base text-amber-300">
+                        {formatMoney(totalPayable)}
                       </span>
                     </div>
-                    {billForm.extraCharge > 0 && (
-                      <div className="flex justify-between text-blue-300">
-                        <span>অতিরিক্ত চার্জ ({billForm.extraChargeLabel}):</span>
-                        <span className="font-mono font-bold">+{formatMoney(billForm.extraCharge)}</span>
-                      </div>
-                    )}
-                    {billForm.previousDue > 0 && (
-                      <div className="flex justify-between text-red-300">
-                        <span>পূর্বের বকেয়া:</span>
-                        <span className="font-mono font-bold">+{formatMoney(billForm.previousDue)}</span>
-                      </div>
-                    )}
-                    <div className="pt-2 border-t border-slate-700 flex justify-between text-sm font-black text-amber-300">
-                      <span>সর্বমোট প্রদেয় বিল (Total Payable):</span>
-                      <span className="font-mono text-base">{formatMoney(totalPayable)}</span>
-                    </div>
-                    <div className="pt-2 border-t border-slate-800 flex items-center justify-between gap-3">
-                      <span className="font-bold text-emerald-300">প্রাপ্ত / পরিশোধিত টাকা:</span>
+                    <div className="pt-2 border-t border-slate-800 flex flex-col xs:flex-row xs:items-center justify-between gap-2">
+                      <span className="font-bold text-emerald-300">
+                        পরিশোধিত টাকা (বাধ্যতামূলক) <span className="text-red-400">*</span>:
+                      </span>
                       <input
                         type="number"
                         min="0"
+                        required
                         value={billForm.paidAmount}
-                        onChange={(e) => setBillForm({ ...billForm, paidAmount: Number(e.target.value) })}
-                        className="w-32 py-1 px-2.5 bg-slate-800 border border-emerald-500 rounded-lg text-emerald-400 font-mono font-black text-right text-sm focus:outline-none"
+                        onChange={(e) => setBillForm({ ...billForm, paidAmount: e.target.value })}
+                        className="w-full xs:w-36 py-2 px-3 bg-slate-800 border-2 border-emerald-500 rounded-lg text-emerald-400 font-mono font-black text-right text-sm focus:outline-none min-h-[42px]"
                       />
                     </div>
                     {balanceDue > 0 ? (
-                      <div className="flex justify-between text-red-400 font-bold pt-1">
-                        <span>অবশিষ্ট বকেয়া (Balance Due):</span>
-                        <span className="font-mono">{formatMoney(balanceDue)}</span>
+                      <div className="pt-2 space-y-2 border-t border-slate-800">
+                        <div className="flex justify-between text-amber-300 font-black">
+                          <span>অবশিষ্ট বকেয়া (Remaining Due):</span>
+                          <span className="font-mono">{formatMoney(balanceDue)}</span>
+                        </div>
+                        <label className="flex items-center gap-2 text-[11px] text-amber-100 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={billForm.addRemainingToDue}
+                            onChange={(e) =>
+                              setBillForm({ ...billForm, addRemainingToDue: e.target.checked })
+                            }
+                            className="w-3.5 h-3.5 rounded text-amber-500"
+                          />
+                          <span>
+                            অবশিষ্ট {formatMoney(balanceDue)} বকেয়াতে যুক্ত করুন (সিস্টেম সতর্কতাসহ)
+                          </span>
+                        </label>
                       </div>
                     ) : (
                       <div className="flex justify-between text-emerald-400 font-bold pt-1">
@@ -2550,7 +3662,7 @@ export default function AdminDashboardPage() {
                   <select
                     value={billForm.paymentMethod}
                     onChange={(e) => setBillForm({ ...billForm, paymentMethod: e.target.value })}
-                    className="w-full px-3 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-xs font-bold focus:ring-2 focus:ring-blue-900 focus:outline-none"
+                    className="w-full px-3 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-xs font-bold"
                   >
                     <option value="CASH">ক্যাশ (নগদ টাকা)</option>
                     <option value="BKASH">bKash (বিকাশ)</option>
@@ -2569,12 +3681,11 @@ export default function AdminDashboardPage() {
                     placeholder="যেমন: Trx-928374"
                     value={billForm.referenceNo}
                     onChange={(e) => setBillForm({ ...billForm, referenceNo: e.target.value })}
-                    className="w-full px-3 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-xs font-mono focus:ring-2 focus:ring-blue-900 focus:outline-none"
+                    className="w-full px-3 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-xs font-mono"
                   />
                 </div>
               </div>
 
-              {/* Submit Action */}
               <div className="pt-3 flex items-center gap-3">
                 <button
                   type="button"
@@ -2588,7 +3699,7 @@ export default function AdminDashboardPage() {
                   className="flex-1 py-3 bg-blue-900 hover:bg-blue-800 text-white rounded-xl font-black text-xs transition shadow-md cursor-pointer min-h-[44px] inline-flex items-center justify-center gap-2"
                 >
                   <Printer className="w-4 h-4 text-amber-300" />
-                  <span>বিল সংরক্ষণ ও মানি রিসিট দেখুন</span>
+                  <span>ভাড়ার রশিদ তৈরি ও দেখুন</span>
                 </button>
               </div>
             </form>
@@ -2597,11 +3708,44 @@ export default function AdminDashboardPage() {
       )}
 
       {/* ========================================================================= */}
-      {/* PASSWORD CONFIRMATION MODAL (CONFIRM ANY DATA CHANGE)                      */}
+      {/* RENT DETAILS MODAL (Building View -> History from Move-In Date)           */}
+      {/* ========================================================================= */}
+      <RentDetailsModal
+        key={liveRentDetailsFlat ? `rent-${liveRentDetailsFlat.id}` : 'rent-closed'}
+        isOpen={Boolean(liveRentDetailsFlat)}
+        flat={liveRentDetailsFlat}
+        tenant={liveRentDetailsFlat ? getActiveTenantForFlat(liveRentDetailsFlat) : null}
+        payments={payments}
+        dueSummary={
+          liveRentDetailsFlat
+            ? duesData?.flats?.find((df: any) => df.flatId === liveRentDetailsFlat.id)
+            : null
+        }
+        onClose={() => setRentDetailsFlat(null)}
+        onViewReceipt={handleViewReceipt}
+        onOpenDueModal={openDueModal}
+        onDataChanged={async (msg) => {
+          showToast(msg);
+          await fetchData(true);
+        }}
+        triggerPasswordConfirm={triggerActionWithPasswordConfirmation}
+      />
+
+      {/* ========================================================================= */}
+      {/* DOCUMENT VIEWER MODAL (Admin Only)                                        */}
+      {/* ========================================================================= */}
+      <DocumentViewerModal
+        doc={viewingDoc?.doc || null}
+        unitLabel={viewingDoc?.unitLabel}
+        onClose={() => setViewingDoc(null)}
+      />
+
+      {/* ========================================================================= */}
+      {/* PASSWORD CONFIRMATION MODAL (CONFIRM ANY DATA CHANGE)                     */}
       {/* ========================================================================= */}
       {passwordModalOpen && pendingAction && (
-        <div className="fixed inset-0 z-[99] flex items-center justify-center bg-black/75 p-3 sm:p-4 backdrop-blur-xs overflow-y-auto">
-          <div className="bg-white rounded-2xl sm:rounded-3xl p-5 sm:p-7 max-w-md w-full shadow-2xl border-2 border-blue-900 my-auto max-h-[94vh] overflow-y-auto animate-in fade-in zoom-in duration-150">
+        <div className="fixed inset-0 z-[99] flex items-end sm:items-center justify-center bg-black/75 p-0 sm:p-4 backdrop-blur-xs overflow-y-auto">
+          <div className="bg-white rounded-t-3xl sm:rounded-3xl p-4 sm:p-7 max-w-md w-full shadow-2xl border-2 border-blue-900 sm:my-auto max-h-[92dvh] sm:max-h-[94vh] overflow-y-auto overscroll-contain safe-pb">
             <div className="w-12 h-12 rounded-2xl bg-blue-100 border border-blue-200 flex items-center justify-center mx-auto mb-4 text-blue-900">
               <Lock className="w-6 h-6" />
             </div>
@@ -2610,9 +3754,7 @@ export default function AdminDashboardPage() {
               <span className="px-3 py-0.5 rounded-full font-black text-[11px] uppercase tracking-wider bg-amber-100 text-amber-900 border border-amber-300">
                 নিরাপত্তা যাচাইকরণ (Security Confirmation)
               </span>
-              <h3 className="text-lg font-black text-slate-900">
-                {pendingAction.title}
-              </h3>
+              <h3 className="text-lg font-black text-slate-900">{pendingAction.title}</h3>
               <p className="text-xs text-slate-600 leading-relaxed bg-slate-50 p-3 rounded-xl border border-slate-200 font-medium">
                 {pendingAction.description}
               </p>
@@ -2678,9 +3820,28 @@ export default function AdminDashboardPage() {
       )}
 
       {/* ========================================================================= */}
-      {/* RECEIPT MODAL (STANDALONE OFFICIAL PRINT & DOWNLOAD)                      */}
+      {/* RECEIPT / INVOICE MODAL                                                   */}
       {/* ========================================================================= */}
-      <ReceiptModal receipt={selectedReceipt} onClose={() => setSelectedReceipt(null)} />
+      <ReceiptModal
+        receipt={selectedReceipt}
+        onClose={() => setSelectedReceipt(null)}
+        contacts={[
+          { id: 'owner-1', label: 'মালিক • 01815826053', name: 'Sayedi Tower Owner', phone: '01815826053' },
+          { id: 'owner-2', label: 'অফিস • 01632443446', name: 'Sayedi Tower Office', phone: '01632443446' },
+          ...rentableFlats
+            .map((fl) => {
+              const t = getActiveTenantForFlat(fl);
+              if (!t?.phone) return null;
+              return {
+                id: fl.id,
+                label: `${formatUnitShort(fl, 'bn')} • ${t.fullNameBn}`,
+                name: t.fullNameBn,
+                phone: t.phone,
+              };
+            })
+            .filter((x): x is { id: string; label: string; name: string; phone: string } => Boolean(x)),
+        ]}
+      />
     </div>
   );
 }

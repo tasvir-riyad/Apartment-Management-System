@@ -52,6 +52,7 @@ async function main() {
     // Level 1: Ground Floor
     { code: 'A1', level: 1, type: 'STANDARD', baseRent: 10000, liftFee: 0, bedrooms: 3, bathrooms: 3, sizeSqft: 950 },
     { code: 'A2', level: 1, type: 'BACHELOR', baseRent: 4000, liftFee: 0, bedrooms: 1, bathrooms: 1, sizeSqft: 420 },
+    { code: 'SHOP', level: 1, type: 'SHOP', baseRent: 0, liftFee: 0, bedrooms: 0, bathrooms: 0, sizeSqft: 250, notes: 'দোকান (Ground Floor Shop)' },
     // Level 2: 2nd Floor
     { code: 'B1', level: 2, type: 'STANDARD', baseRent: 11000, liftFee: 0, bedrooms: 3, bathrooms: 3, sizeSqft: 980 },
     { code: 'B2', level: 2, type: 'STANDARD', baseRent: 13000, liftFee: 0, bedrooms: 3, bathrooms: 3, sizeSqft: 980 },

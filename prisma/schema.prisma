@@ -39,9 +39,14 @@ model Flat {
   code                String               @unique // A1, A2, B1, B2, C1... E2-E3
   floorId             String
   floor               Floor                @relation(fields: [floorId], references: [id])
-  type                String               @default("STANDARD") // STANDARD, BACHELOR, COMPACT, OWNER
+  type                String               @default("STANDARD") // STANDARD, BACHELOR, COMPACT, OWNER, SHOP
   baseRent            Float
   liftFee             Float                @default(0) // Admin manual lift fee setting (default 0)
+  currentBill         Float                @default(0) // Electricity / current bill
+  parkingCharge       Float                @default(0) // Parking fee
+  manualDue           Float                @default(0) // Admin-managed বকেয়া (previous due)
+  pendingDueAlert     Float                @default(0) // System alert for partial payment shortfall
+  pendingDueNote      String?              // Description of partial payment shortfall
   bedrooms            Int                  @default(2)
   bathrooms           Int                  @default(2)
   sizeSqft            Float?
@@ -74,6 +79,7 @@ model Tenant {
   occupation            String?
   permanentAddress      String?
   familyMembersCount    Int        @default(1)
+  advanceAmount         Float      @default(0)
   moveInDate            DateTime
   moveOutDate           DateTime?
   isActive              Boolean    @default(true)
@@ -152,6 +158,17 @@ model Payment {
   attachmentUrl    String?
   status           String   @default("APPROVED") // PENDING, APPROVED, REJECTED
   notes            String?
+  baseRent         Float?
+  liftFee          Float?
+  currentBill      Float?   @default(0)
+  parkingCharge    Float?   @default(0)
+  extraCharge      Float?   @default(0)
+  extraChargeLabel String?
+  previousDue      Float?   @default(0)
+  totalPayable     Float?
+  remainingAmount  Float?   @default(0)
+  hasDate          Boolean  @default(true)
+  billingPeriod    String?
   isDeleted        Boolean  @default(false)
   createdAt        DateTime @default(now())
   updatedAt        DateTime @updatedAt
@@ -168,6 +185,7 @@ model Document {
   fileName   String
   mimeType   String?
   sizeBytes  Int?
+  fileData   Bytes?
   status     String   @default("PENDING") // PENDING, APPROVED, REJECTED
   reviewedBy String?
   reviewNote String?

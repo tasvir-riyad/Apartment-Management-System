@@ -1,52 +1,60 @@
 import { NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
-import { requireAdminSession } from '@/lib/auth';
+import { requireAdminSession, handleApiAuthError } from '@/lib/auth';
 import { invalidateBootstrapCache } from '@/lib/cache';
 
 export async function POST(req: Request) {
   try {
     const session = await requireAdminSession();
     const body = await req.json();
-    const { flatId, applyToAll = false, label, amount, month, notes } = body;
+    const { flatId, applyToAll = false, mode, flatIds, label, amount, month, notes, category = 'SERVICE' } = body;
 
     const chargeAmount = Number(amount);
-    if (isNaN(chargeAmount) || chargeAmount < 0) {
+    if (isNaN(chargeAmount) || chargeAmount <= 0) {
       return NextResponse.json({ error: 'সঠিক টাকার পরিমাণ দিন' }, { status: 400 });
     }
 
     const chargeLabel = label?.trim() || 'অতিরিক্ত সার্ভিস চার্জ';
     const billingMonth = month || `${new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, '0')}`;
 
-    if (applyToAll) {
-      const rentableFlats = await prisma.flat.findMany({
-        where: { type: { not: 'OWNER' } },
+    const isAllMode = applyToAll || mode === 'ALL';
+    const isSelectedMode = mode === 'SELECTED' && Array.isArray(flatIds) && flatIds.length > 0;
+
+    if (isAllMode || isSelectedMode) {
+      const targetFlats = await prisma.flat.findMany({
+        where: isAllMode
+          ? { type: { not: 'OWNER' } }
+          : { id: { in: flatIds } },
         select: { id: true, code: true },
       });
 
-      for (const f of rentableFlats) {
-        await prisma.extraCharge.create({
-          data: {
-            flatId: f.id,
-            month: billingMonth,
-            category: 'SERVICE',
-            label: chargeLabel,
-            amount: chargeAmount,
-            notes: notes || null,
-            status: 'UNPAID',
-          },
-        });
+      if (targetFlats.length === 0) {
+        return NextResponse.json({ error: 'কোনো ফ্ল্যাট পাওয়া যায়নি' }, { status: 404 });
       }
+
+      await prisma.extraCharge.createMany({
+        data: targetFlats.map((f) => ({
+          flatId: f.id,
+          month: billingMonth,
+          category,
+          label: chargeLabel,
+          amount: chargeAmount,
+          notes: notes || null,
+          status: 'UNPAID',
+        })),
+      });
 
       await prisma.auditLog.create({
         data: {
           actorId: session.userId,
-          action: 'BULK_EXTRA_CHARGE',
+          action: isAllMode ? 'BULK_EXTRA_CHARGE' : 'SELECTED_EXTRA_CHARGE',
           entity: 'EXTRA_CHARGE',
           details: JSON.stringify({
             label: chargeLabel,
             amount: chargeAmount,
             month: billingMonth,
-            flatsCount: rentableFlats.length,
+            flatsCount: targetFlats.length,
+            flatCodes: targetFlats.map((f) => f.code),
           }),
         },
       });
@@ -54,7 +62,7 @@ export async function POST(req: Request) {
       invalidateBootstrapCache();
       return NextResponse.json({
         success: true,
-        message: `সকল ${rentableFlats.length} টি ফ্ল্যাটে ৳${chargeAmount} অতিরিক্ত চার্জ যুক্ত করা হয়েছে।`,
+        message: `${targetFlats.length} টি ইউনিটে ৳${chargeAmount.toLocaleString('en-IN')} অতিরিক্ত চার্জ যুক্ত করা হয়েছে।`,
       });
     } else {
       if (!flatId) {
@@ -65,7 +73,7 @@ export async function POST(req: Request) {
         data: {
           flatId,
           month: billingMonth,
-          category: 'SERVICE',
+          category,
           label: chargeLabel,
           amount: chargeAmount,
           notes: notes || null,
@@ -80,7 +88,7 @@ export async function POST(req: Request) {
         extraCharge: extra,
       });
     }
-  } catch (error: any) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
+  } catch (error: unknown) {
+    return handleApiAuthError(error);
   }
 }

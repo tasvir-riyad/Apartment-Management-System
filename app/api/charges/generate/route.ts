@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { requireAdminSession } from '@/lib/auth';
+import { requireAdminSession, handleApiAuthError } from '@/lib/auth';
 import { generateMonthlyCharges } from '@/lib/billing';
 
 export async function POST(req: Request) {
@@ -21,7 +21,7 @@ export async function POST(req: Request) {
       result,
       message: `Generated charges for ${result.generatedCount} flats (${result.alreadyExistingCount} already generated).`,
     });
-  } catch (error: any) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
+  } catch (error: unknown) {
+    return handleApiAuthError(error);
   }
 }

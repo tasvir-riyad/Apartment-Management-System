@@ -8,6 +8,12 @@ export interface FlatBalanceSummary {
   type: string;
   baseRent: number;
   liftFee: number;
+  currentBill: number;
+  parkingCharge: number;
+  manualDue: number;
+  pendingDueAlert: number;
+  pendingDueNote?: string;
+  isOccupied: boolean;
   tenantNameBn?: string;
   tenantNameEn?: string;
   tenantPhone?: string;
@@ -161,8 +167,11 @@ export async function calculateFlatBalance(flatId: string): Promise<FlatBalanceS
   const totalCharges = totalRentCharges + totalLiftCharges + totalExtraCharges;
   const netBalance = totalCharges - totalPaid;
 
-  const totalDue = netBalance > 0 ? netBalance : 0;
+  const ledgerDue = netBalance > 0 ? netBalance : 0;
+  const manualDue = Number(flat.manualDue || 0);
+  const totalDue = ledgerDue + manualDue;
   const advanceBalance = netBalance < 0 ? Math.abs(netBalance) : 0;
+  const isOccupied = flat.type !== 'OWNER' && (Boolean(activeTenant?.isActive) || flat.status === 'OCCUPIED');
 
   // Threshold alert check (default 30,000)
   const threshold = 30000;
@@ -171,7 +180,7 @@ export async function calculateFlatBalance(flatId: string): Promise<FlatBalanceS
   let displayStatus = 'PAID';
   if (flat.type === 'OWNER') {
     displayStatus = 'OWNER';
-  } else if (flat.status === 'VACANT') {
+  } else if (!isOccupied && flat.status === 'VACANT') {
     displayStatus = 'VACANT';
   } else if (totalDue === 0) {
     displayStatus = 'PAID';
@@ -189,6 +198,12 @@ export async function calculateFlatBalance(flatId: string): Promise<FlatBalanceS
     type: flat.type,
     baseRent: flat.baseRent,
     liftFee: flat.liftFee,
+    currentBill: Number(flat.currentBill || 0),
+    parkingCharge: Number(flat.parkingCharge || 0),
+    manualDue,
+    pendingDueAlert: Number(flat.pendingDueAlert || 0),
+    pendingDueNote: flat.pendingDueNote || undefined,
+    isOccupied,
     tenantNameBn: activeTenant?.fullNameBn,
     tenantNameEn: activeTenant?.fullNameEn,
     tenantPhone: activeTenant?.phone,
@@ -216,12 +231,18 @@ export async function calculateAllFlatBalances(): Promise<FlatBalanceSummary[]> 
       f.type AS "type",
       f."baseRent"::float AS "baseRent",
       f."liftFee"::float AS "liftFee",
+      f."currentBill"::float AS "currentBill",
+      f."parkingCharge"::float AS "parkingCharge",
+      f."manualDue"::float AS "manualDue",
+      f."pendingDueAlert"::float AS "pendingDueAlert",
+      f."pendingDueNote" AS "pendingDueNote",
       f.status AS "flatStatus",
       fl."labelEn" AS "floorLabelEn",
       fl."labelBn" AS "floorLabelBn",
       t."fullNameBn" AS "tenantNameBn",
       t."fullNameEn" AS "tenantNameEn",
       t.phone AS "tenantPhone",
+      t."isActive" AS "tenantIsActive",
       COALESCE(rc."rentTotal", 0)::float AS "totalRentCharges",
       COALESCE(rc."liftTotal", 0)::float AS "totalLiftCharges",
       COALESCE(ec."extraTotal", 0)::float AS "totalExtraCharges",
@@ -231,7 +252,8 @@ export async function calculateAllFlatBalances(): Promise<FlatBalanceSummary[]> 
     LEFT JOIN LATERAL (
       SELECT l."tenantId"
       FROM "Lease" l
-      WHERE l."flatId" = f.id AND l.status = 'ACTIVE'
+      JOIN "Tenant" lt ON lt.id = l."tenantId"
+      WHERE l."flatId" = f.id AND l.status = 'ACTIVE' AND lt."isActive" = true
       ORDER BY l."startDate" DESC
       LIMIT 1
     ) l ON true
@@ -262,18 +284,21 @@ export async function calculateAllFlatBalances(): Promise<FlatBalanceSummary[]> 
     const totalLiftCharges = Number(row.totalLiftCharges || 0);
     const totalExtraCharges = Number(row.totalExtraCharges || 0);
     const totalPaid = Number(row.totalPaid || 0);
+    const manualDue = Number(row.manualDue || 0);
 
     const totalCharges = totalRentCharges + totalLiftCharges + totalExtraCharges;
     const netBalance = totalCharges - totalPaid;
 
-    const totalDue = netBalance > 0 ? netBalance : 0;
+    const ledgerDue = netBalance > 0 ? netBalance : 0;
+    const totalDue = ledgerDue + manualDue;
     const advanceBalance = netBalance < 0 ? Math.abs(netBalance) : 0;
     const isOverdueThreshold = totalDue >= threshold;
+    const isOccupied = row.type !== 'OWNER' && (Boolean(row.tenantIsActive) || row.flatStatus === 'OCCUPIED');
 
     let displayStatus = 'PAID';
     if (row.type === 'OWNER') {
       displayStatus = 'OWNER';
-    } else if (row.flatStatus === 'VACANT') {
+    } else if (!isOccupied && row.flatStatus === 'VACANT') {
       displayStatus = 'VACANT';
     } else if (totalDue === 0) {
       displayStatus = 'PAID';
@@ -291,6 +316,12 @@ export async function calculateAllFlatBalances(): Promise<FlatBalanceSummary[]> 
       type: row.type,
       baseRent: Number(row.baseRent || 0),
       liftFee: Number(row.liftFee || 0),
+      currentBill: Number(row.currentBill || 0),
+      parkingCharge: Number(row.parkingCharge || 0),
+      manualDue,
+      pendingDueAlert: Number(row.pendingDueAlert || 0),
+      pendingDueNote: row.pendingDueNote || undefined,
+      isOccupied,
       tenantNameBn: row.tenantNameBn || undefined,
       tenantNameEn: row.tenantNameEn || undefined,
       tenantPhone: row.tenantPhone || undefined,

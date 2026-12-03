@@ -1,8 +1,9 @@
 import { NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
-import { requireAdminSession } from '@/lib/auth';
+import { requireAdminSession, handleApiAuthError } from '@/lib/auth';
 import { invalidateBootstrapCache } from '@/lib/cache';
 import { amountInBengaliWords } from '@/lib/numbers';
+import { formatUnitLabel } from '@/lib/units';
 
 const MONTH_NAMES_EN = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const BENGALI_TO_EN_MONTH: Record<string, string> = {
@@ -20,6 +21,21 @@ const BENGALI_TO_EN_MONTH: Record<string, string> = {
   'ডিসেম্বর': 'Dec',
 };
 
+const BENGALI_MONTH_NUM: Record<string, string> = {
+  'জানুয়ারি': '01',
+  'ফেব্রুয়ারি': '02',
+  'মার্চ': '03',
+  'এপ্রিল': '04',
+  'মে': '05',
+  'জুন': '06',
+  'জুলাই': '07',
+  'আগস্ট': '08',
+  'সেপ্টেম্বর': '09',
+  'অক্টোবর': '10',
+  'নভেম্বর': '11',
+  'ডিসেম্বর': '12',
+};
+
 export async function POST(req: Request) {
   try {
     const session = await requireAdminSession();
@@ -35,6 +51,8 @@ export async function POST(req: Request) {
       billingMonth, // Format: YYYY-MM
       baseRent,
       liftFee,
+      currentBill = 0,
+      parkingCharge = 0,
       extraCharge = 0,
       extraChargeLabel = 'অতিরিক্ত সার্ভিস ও বিবিধ চার্জ',
       applyExtraToAll = false,
@@ -43,10 +61,15 @@ export async function POST(req: Request) {
       paymentMethod = 'CASH',
       referenceNo = '',
       adminNote = '',
+      addRemainingToDue = true,
     } = body;
 
     if (!flatId) {
       return NextResponse.json({ error: 'ফ্ল্যাট নির্বাচন আবশ্যক' }, { status: 400 });
+    }
+
+    if (paidAmount === undefined || paidAmount === null || paidAmount === '' || isNaN(Number(paidAmount))) {
+      return NextResponse.json({ error: 'পরিশোধিত টাকার পরিমাণ দেওয়া আবশ্যক' }, { status: 400 });
     }
 
     const flat = await prisma.flat.findUnique({
@@ -54,7 +77,7 @@ export async function POST(req: Request) {
       include: {
         floor: true,
         leases: {
-          where: { status: 'ACTIVE' },
+          where: { status: 'ACTIVE', tenant: { isActive: true } },
           include: { tenant: true },
         },
       },
@@ -66,16 +89,28 @@ export async function POST(req: Request) {
 
     const baseRentNum = Number(baseRent ?? flat.baseRent);
     const liftFeeNum = Number(liftFee ?? flat.liftFee);
+    const currentBillNum = Number(currentBill ?? flat.currentBill ?? 0);
+    const parkingChargeNum = Number(parkingCharge ?? flat.parkingCharge ?? 0);
     const extraChargeNum = Number(extraCharge ?? 0);
     const prevDueNum = Number(previousDue ?? 0);
+    const paidAmountNum = Number(paidAmount);
 
-    const totalPayable = baseRentNum + liftFeeNum + extraChargeNum + prevDueNum;
-    const paidAmountNum = Number(paidAmount !== undefined ? paidAmount : totalPayable);
+    if (
+      [baseRentNum, liftFeeNum, currentBillNum, parkingChargeNum, extraChargeNum, prevDueNum, paidAmountNum].some(
+        (n) => !Number.isFinite(n) || n < 0
+      )
+    ) {
+      return NextResponse.json({ error: 'সকল টাকার পরিমাণ শূন্য বা ধনাত্মক সংখ্যা হতে হবে' }, { status: 400 });
+    }
+
+    const totalPayable =
+      baseRentNum + liftFeeNum + currentBillNum + parkingChargeNum + extraChargeNum + prevDueNum;
     const balanceDue = Math.max(0, totalPayable - paidAmountNum);
 
-    const targetMonth =
-      billingMonth ||
-      `${year || new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, '0')}`;
+    const finalYear = Number(year || new Date().getFullYear());
+    const finalMonthName = monthName || 'ডিসেম্বর';
+    const derivedMonthNum = BENGALI_MONTH_NUM[finalMonthName] || String(new Date().getMonth() + 1).padStart(2, '0');
+    const targetMonth = billingMonth || `${finalYear}-${derivedMonthNum}`;
 
     // Fast Bulk Extra Charge application if selected
     if (applyExtraToAll && extraChargeNum > 0) {
@@ -114,14 +149,14 @@ export async function POST(req: Request) {
       });
     }
 
-    // Format display date
+    // Optional Day handling (date isn't mandatory!)
     const now = new Date();
-    const finalDay = day || now.getDate();
-    const finalMonthName = monthName || 'সেপ্টেম্বর';
-    const finalYear = year || now.getFullYear();
-    const formattedDate = `${finalDay} ${finalMonthName} ${finalYear}`;
+    const parsedDay = day !== undefined && day !== null && day !== '' ? parseInt(String(day), 10) : null;
+    const hasDate = Boolean(parsedDay && parsedDay >= 1 && parsedDay <= 31);
+    const formattedDate = hasDate
+      ? `${parsedDay} ${finalMonthName} ${finalYear}`
+      : `${finalMonthName} ${finalYear} (তারিখ উল্লেখ নেই)`;
 
-    // Receipt number format: ST-A2-Sep30
     let monthAbbr = MONTH_NAMES_EN[now.getMonth()];
     if (monthName && BENGALI_TO_EN_MONTH[monthName]) {
       monthAbbr = BENGALI_TO_EN_MONTH[monthName];
@@ -132,10 +167,9 @@ export async function POST(req: Request) {
       }
     }
 
-    const baseReceiptNo = `ST-${flat.code}-${monthAbbr}${finalDay}`;
+    const baseReceiptNo = `ST-${flat.code}-${monthAbbr}${hasDate ? parsedDay : 'M'}`;
     let receiptNo = baseReceiptNo;
 
-    // Check unique constraint: append -2, -3... only if same receiptNo exists (single DB roundtrip)
     const existingReceipts = await prisma.payment.findMany({
       where: {
         receiptNo: {
@@ -156,21 +190,37 @@ export async function POST(req: Request) {
       }
     }
 
+    let paidOnDate = new Date();
+    if (hasDate && parsedDay) {
+      const candidate = new Date(`${targetMonth}-${String(parsedDay).padStart(2, '0')}T12:00:00+06:00`);
+      if (!isNaN(candidate.getTime())) paidOnDate = candidate;
+    }
+
+    const activeTenant = flat.leases[0]?.tenant;
+    const resolvedTenantName = tenantName?.trim() || activeTenant?.fullNameBn || 'সম্মানিত বাসিন্দা';
+    const resolvedTenantPhone = tenantPhone?.trim() || activeTenant?.phone || '';
+    const unitLabel = formatUnitLabel(flat, 'bn');
+
     // Complete breakdown metadata stored as JSON in payment notes
     const receiptMeta = {
       isCustomReport: true,
-      tenantName: tenantName?.trim() || flat.leases[0]?.tenant?.fullNameBn || 'সম্মানিত বাসিন্দা',
-      tenantPhone: tenantPhone || flat.leases[0]?.tenant?.phone || '',
+      tenantName: resolvedTenantName,
+      tenantPhone: resolvedTenantPhone,
       flatCode: flat.code,
+      flatType: flat.type,
+      unitLabel,
       floorBn: flat.floor.labelBn,
       floorEn: flat.floor.labelEn,
-      day: finalDay,
+      day: hasDate ? parsedDay : null,
+      hasDate,
       monthName: finalMonthName,
       year: finalYear,
       formattedDate,
       billingPeriod: `${finalMonthName} ${finalYear}`,
       baseRent: baseRentNum,
       liftFee: liftFeeNum,
+      currentBill: currentBillNum,
+      parkingCharge: parkingChargeNum,
       extraCharge: extraChargeNum,
       extraChargeLabel,
       previousDue: prevDueNum,
@@ -187,17 +237,28 @@ export async function POST(req: Request) {
         flatId,
         month: targetMonth,
         amount: paidAmountNum,
-        paidOn: new Date(),
+        paidOn: paidOnDate,
         method: paymentMethod,
         referenceNo: referenceNo || null,
         receiptNo,
         receivedByUserId: session.userId,
+        baseRent: baseRentNum,
+        liftFee: liftFeeNum,
+        currentBill: currentBillNum,
+        parkingCharge: parkingChargeNum,
+        extraCharge: extraChargeNum,
+        extraChargeLabel,
+        previousDue: prevDueNum,
+        totalPayable,
+        remainingAmount: balanceDue,
+        hasDate,
+        billingPeriod: receiptMeta.billingPeriod,
         notes: JSON.stringify(receiptMeta),
         status: 'APPROVED',
       },
     });
 
-    // Update RentCharge status
+    // Update RentCharge status if one exists for targetMonth
     const existingRentCharge = await prisma.rentCharge.findUnique({
       where: {
         flatId_month: {
@@ -218,20 +279,59 @@ export async function POST(req: Request) {
       });
     }
 
-    // Construct full receipt object to return immediately (eliminates secondary fetch roundtrip)
+    // Update manual বকেয়া and partial payment system alert
+    let updatedManualDue = flat.manualDue;
+    let dueAlertMessage = '';
+    if (balanceDue > 0) {
+      if (addRemainingToDue) {
+        updatedManualDue = Math.max(0, flat.manualDue - prevDueNum) + balanceDue;
+        dueAlertMessage = `${receiptMeta.billingPeriod} এর আংশিক পরিশোধ থেকে অবশিষ্ট ৳${balanceDue.toLocaleString('en-IN')} বকেয়াতে যুক্ত হয়েছে।`;
+        await prisma.flat.update({
+          where: { id: flatId },
+          data: {
+            manualDue: updatedManualDue,
+            pendingDueAlert: balanceDue,
+            pendingDueNote: dueAlertMessage,
+          },
+        });
+      } else {
+        dueAlertMessage = `${receiptMeta.billingPeriod} এর আংশিক পরিশোধ থেকে অবশিষ্ট ৳${balanceDue.toLocaleString('en-IN')} বকেয়াতে যোগ করার জন্য অপেক্ষমাণ।`;
+        await prisma.flat.update({
+          where: { id: flatId },
+          data: {
+            pendingDueAlert: balanceDue,
+            pendingDueNote: dueAlertMessage,
+          },
+        });
+      }
+    } else if (prevDueNum > 0 && flat.manualDue > 0) {
+      updatedManualDue = Math.max(0, flat.manualDue - prevDueNum);
+      await prisma.flat.update({
+        where: { id: flatId },
+        data: {
+          manualDue: updatedManualDue,
+          ...(updatedManualDue === 0 ? { pendingDueAlert: 0, pendingDueNote: null } : {}),
+        },
+      });
+    }
+
     const receiptData = {
       receiptNo: payment.receiptNo,
       flatCode: flat.code,
+      flatType: flat.type,
+      unitLabel,
       floorEn: flat.floor.labelEn,
       floorBn: flat.floor.labelBn,
       tenantNameBn: receiptMeta.tenantName,
-      tenantNameEn: flat.leases[0]?.tenant?.fullNameEn || 'Tenant',
+      tenantNameEn: activeTenant?.fullNameEn || 'Tenant',
       tenantPhone: receiptMeta.tenantPhone,
+      moveInDate: activeTenant?.moveInDate || null,
       month: payment.month,
       paidOn: payment.paidOn,
       formattedDate,
+      hasDate,
       billingPeriod: receiptMeta.billingPeriod,
-      day: finalDay,
+      day: hasDate ? parsedDay : null,
       monthName: finalMonthName,
       year: finalYear,
       method: paymentMethod,
@@ -241,6 +341,8 @@ export async function POST(req: Request) {
       amountInWordsBn: amountInBengaliWords(paidAmountNum),
       baseRentPortion: baseRentNum,
       liftPortion: liftFeeNum,
+      currentBill: currentBillNum,
+      parkingCharge: parkingChargeNum,
       extraCharge: extraChargeNum,
       extraChargeLabel,
       previousDue: prevDueNum,
@@ -257,7 +359,6 @@ export async function POST(req: Request) {
       },
     };
 
-    // Non-blocking audit log
     prisma.auditLog.create({
       data: {
         actorId: session.userId,
@@ -270,6 +371,9 @@ export async function POST(req: Request) {
           tenantName: receiptMeta.tenantName,
           totalPayable,
           paidAmount: paidAmountNum,
+          balanceDue,
+          currentBill: currentBillNum,
+          parkingCharge: parkingChargeNum,
           previousDue: prevDueNum,
           extraCharge: extraChargeNum,
         }),
@@ -280,12 +384,15 @@ export async function POST(req: Request) {
 
     return NextResponse.json({
       success: true,
-      message: `ফ্ল্যাট ${flat.code} এর জন্য অফিসিয়াল মানি রিসিট নং ${receiptNo} সফলভাবে তৈরি হয়েছে।`,
+      message: `${unitLabel} এর জন্য ভাড়ার রশিদ নং ${receiptNo} সফলভাবে তৈরি হয়েছে।`,
       receiptNo,
       receipt: receiptData,
       payment,
+      balanceDue,
+      updatedManualDue,
+      dueAlertMessage,
     });
-  } catch (error: any) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
+  } catch (error: unknown) {
+    return handleApiAuthError(error);
   }
 }

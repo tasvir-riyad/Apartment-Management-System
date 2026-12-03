@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
-import { requireAdminSession } from '@/lib/auth';
+import { requireAdminSession, handleApiAuthError } from '@/lib/auth';
 import { invalidateBootstrapCache } from '@/lib/cache';
 
 export async function POST(req: Request) {
@@ -76,6 +76,19 @@ export async function POST(req: Request) {
           data: { status: 'PAID' },
         });
       }
+
+      if (flat.manualDue > 0) {
+        totalCleared += flat.manualDue;
+      }
+
+      await prisma.flat.update({
+        where: { id: flatId },
+        data: {
+          manualDue: 0,
+          pendingDueAlert: 0,
+          pendingDueNote: null,
+        },
+      });
 
       // Record a payment entry
       await prisma.payment.create({
@@ -154,6 +167,17 @@ export async function POST(req: Request) {
         }
       }
 
+      if (flat.manualDue > 0) {
+        const updatedManualDue = Math.max(0, flat.manualDue - payAmount);
+        await prisma.flat.update({
+          where: { id: flatId },
+          data: {
+            manualDue: updatedManualDue,
+            ...(updatedManualDue === 0 ? { pendingDueAlert: 0, pendingDueNote: null } : {}),
+          },
+        });
+      }
+
       await prisma.auditLog.create({
         data: {
           actorId: session.userId,
@@ -174,7 +198,7 @@ export async function POST(req: Request) {
     }
 
     return NextResponse.json({ error: 'অকার্যকর রিকোয়েস্ট' }, { status: 400 });
-  } catch (error: any) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
+  } catch (error: unknown) {
+    return handleApiAuthError(error);
   }
 }

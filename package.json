@@ -8,6 +8,7 @@
     "start": "node server.js",
     "lint": "eslint",
     "seed": "tsx prisma/seed.ts",
+    "db:size": "node scripts/check-size.js",
     "postinstall": "prisma generate"
   },
   "prisma": {

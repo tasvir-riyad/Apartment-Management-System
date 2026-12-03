@@ -38,6 +38,20 @@ iframe {
 /* Touch-friendly buttons and links on mobile */
 a, button, input, select, textarea {
   touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Prevent iOS Safari automatic zoom on input focus while keeping desktop compact */
+@media (max-width: 767px) {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
+  select,
+  textarea {
+    font-size: 16px !important;
+  }
+}
+
+.safe-pb {
+  padding-bottom: max(1rem, env(safe-area-inset-bottom));
 }
 
 /* Hide scrollbar for mobile carousels & tab bars */

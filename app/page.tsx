@@ -1,6 +1,5 @@
 import React from 'react';
 import Link from 'next/link';
-import Image from 'next/image';
 import prisma from '@/lib/prisma';
 import Navbar from '@/components/Navbar';
 import { getCurrentSession } from '@/lib/auth';
@@ -23,6 +22,7 @@ import {
 } from 'lucide-react';
 import WhatsAppIcon from '@/components/WhatsAppIcon';
 import { formatCurrency, toBanglaDigits } from '@/lib/numbers';
+import { formatUnitLabel, isShopUnit, sortFlatsSerially } from '@/lib/units';
 
 export const revalidate = 0; // Fresh database data
 
@@ -30,7 +30,7 @@ export default async function HomePage() {
   const session = await getCurrentSession();
 
   // Fetch all floors and their flats ordered by floor level and flat code
-  const floors = await prisma.floor.findMany({
+  const floorsRaw = await prisma.floor.findMany({
     where: {
       isRooftop: false,
     },
@@ -44,10 +44,18 @@ export default async function HomePage() {
     },
   });
 
+  const floors = floorsRaw.map((fl) => ({
+    ...fl,
+    flats: sortFlatsSerially(fl.flats),
+  }));
+
   // Fetch total counts
+  const totalUnits = await prisma.flat.count();
+  const totalShopCount = await prisma.flat.count({ where: { type: 'SHOP' } });
   const totalRentable = await prisma.flat.count({
     where: { type: { not: 'OWNER' } },
   });
+  const totalResidentialFlats = totalRentable - totalShopCount;
   const occupiedCount = await prisma.flat.count({
     where: { status: 'OCCUPIED' },
   });
@@ -227,14 +235,20 @@ export default async function HomePage() {
             <span className="text-[11px] sm:text-xs text-slate-600">ছাদ ও নিচতলা পার্কিং</span>
           </div>
           <div className="p-2 sm:p-3 bg-slate-50/70 sm:bg-transparent rounded-xl">
-            <span className="text-xl sm:text-2xl lg:text-3xl font-black text-blue-900 block">২০ ইউনিট</span>
-            <span className="text-[11px] sm:text-xs text-slate-600">স্ট্যান্ডার্ড, ব্যাচেলর ও কমপ্যাক্ট</span>
+            <span className="text-xl sm:text-2xl lg:text-3xl font-black text-blue-900 block">
+              {toBanglaDigits(totalUnits)} ইউনিট
+            </span>
+            <span className="text-[11px] sm:text-xs text-slate-600">
+              ফ্ল্যাট, দোকান ও কমপ্যাক্ট ইউনিট
+            </span>
           </div>
           <div className="p-2 sm:p-3 bg-slate-50/70 sm:bg-transparent rounded-xl">
             <span className="text-xl sm:text-2xl lg:text-3xl font-black text-[#1E3A8A] block">
-              ১৯ টি ফ্ল্যাট
+              {toBanglaDigits(totalResidentialFlats)} ফ্ল্যাট {totalShopCount > 0 ? `+ ${toBanglaDigits(totalShopCount)} দোকান` : ''}
             </span>
-            <span className="text-[11px] sm:text-xs text-slate-600">আবাসিক পারিবারিক ফ্ল্যাট</span>
+            <span className="text-[11px] sm:text-xs text-slate-600">
+              ভাড়া হয়েছে {toBanglaDigits(occupiedCount)} • খালি (TO LET) {toBanglaDigits(vacantCount)}
+            </span>
           </div>
           <div className="p-2 sm:p-3 bg-slate-50/70 sm:bg-transparent rounded-xl">
             <span className="text-xl sm:text-2xl lg:text-3xl font-black text-amber-600 block">সচল লিফট</span>
@@ -247,13 +261,13 @@ export default async function HomePage() {
       <section id="flats" className="py-10 sm:py-16 px-3 sm:px-6 lg:px-8 max-w-7xl mx-auto w-full">
         <div className="text-center mb-8 sm:mb-12">
           <span className="inline-block px-3 sm:px-3.5 py-1 bg-blue-100 text-blue-900 rounded-full text-[11px] sm:text-xs font-bold uppercase tracking-wider mb-2">
-            Building Apartment Directory • ২০ টি ফ্ল্যাট
+            Building Apartment Directory • {toBanglaDigits(totalUnits)} টি ইউনিট
           </span>
           <h2 className="text-2xl sm:text-4xl font-black text-slate-900 tracking-tight">
-            সাঈদী টাওয়ারের সকল ফ্ল্যাটসমূহ
+            সাঈদী টাওয়ারের সকল ফ্ল্যাট ও দোকানসমূহ
           </h2>
           <p className="text-xs sm:text-sm text-slate-600 max-w-2xl mx-auto mt-1.5 sm:mt-2">
-            নিচতলা থেকে ৭ম তলা পর্যন্ত ভবনের সকল ২০টি ফ্ল্যাটের ফ্লোরভিত্তিক ক্রম ও বিস্তারিত বিবরণ।
+            নিচতলা থেকে ৭ম তলা পর্যন্ত ভবনের সকল {toBanglaDigits(totalUnits)}টি ইউনিটের ফ্লোরভিত্তিক ক্রম ও বিস্তারিত বিবরণ।
           </p>
 
           {/* Quick Floor Navigation Jump Links */}
@@ -320,6 +334,8 @@ export default async function HomePage() {
                 <div className={gridClass}>
                   {floor.flats.map((flat) => {
                     const isOwner = flat.type === 'OWNER';
+                    const isShop = isShopUnit(flat);
+                    const isVacant = !isOwner && flat.status === 'VACANT';
 
                     return (
                       <div
@@ -328,21 +344,36 @@ export default async function HomePage() {
                       >
                         <div>
                           {/* Top: Flat Code & Layout Type */}
-                          <div className="flex items-center justify-between mb-4 sm:mb-5">
+                          <div className="flex items-center justify-between mb-3 sm:mb-4 gap-2 flex-wrap">
                             <span className="px-3 py-1 sm:px-3.5 sm:py-1.5 rounded-lg sm:rounded-xl bg-[#1E3A8A] text-white font-black text-base sm:text-lg lg:text-xl font-mono shadow-sm">
-                              ফ্ল্যাট {flat.code}
+                              {formatUnitLabel(flat, 'bn')}
                             </span>
-                            <span className="px-2.5 py-1 rounded-full bg-blue-50 text-[#1E3A8A] text-[11px] sm:text-xs lg:text-sm font-bold border border-blue-200">
-                              {flat.type === 'STANDARD'
-                                ? '৩ বেড • স্ট্যান্ডার্ড'
-                                : flat.type === 'COMPACT'
-                                ? '২ বেড • কমপ্যাক্ট'
-                                : flat.type === 'BACHELOR'
-                                ? '১ বেড • ব্যাচেলর'
-                                : flat.type === 'OWNER'
-                                ? '৪ বেড • মালিকের ফ্ল্যাট'
-                                : `${toBanglaDigits(flat.bedrooms)} বেডরুম`}
-                            </span>
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              {!isOwner && (
+                                <span
+                                  className={`px-2.5 py-0.5 rounded-full text-[10px] sm:text-xs font-black border ${
+                                    isVacant
+                                      ? 'bg-amber-50 text-amber-800 border-amber-300'
+                                      : 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                                  }`}
+                                >
+                                  {isVacant ? 'খালি (TO LET)' : 'ভাড়া হয়েছে'}
+                                </span>
+                              )}
+                              <span className="px-2.5 py-1 rounded-full bg-blue-50 text-[#1E3A8A] text-[11px] sm:text-xs font-bold border border-blue-200">
+                                {isShop
+                                  ? 'বাণিজ্যিক দোকান'
+                                  : flat.type === 'STANDARD'
+                                  ? '৩ বেড • স্ট্যান্ডার্ড'
+                                  : flat.type === 'COMPACT'
+                                  ? '২ বেড • কমপ্যাক্ট'
+                                  : flat.type === 'BACHELOR'
+                                  ? '১ বেড • ব্যাচেলর'
+                                  : flat.type === 'OWNER'
+                                  ? '৪ বেড • মালিকের ফ্ল্যাট'
+                                  : `${toBanglaDigits(flat.bedrooms)} বেডরুম`}
+                              </span>
+                            </div>
                           </div>
 
                           {/* Flat Details Table */}
@@ -353,12 +384,16 @@ export default async function HomePage() {
                             </div>
                             <div className="flex justify-between py-1.5 sm:py-2 border-b border-slate-100">
                               <span className="text-slate-500 font-medium">লেআউট টাইপ:</span>
-                              <span className="font-bold text-slate-900 font-mono">{flat.type}</span>
+                              <span className="font-bold text-slate-900 font-mono">
+                                {isShop ? 'দোকান (SHOP)' : flat.type}
+                              </span>
                             </div>
                             <div className="flex justify-between py-1.5 sm:py-2 border-b border-slate-100">
-                              <span className="text-slate-500 font-medium">রুম সংখ্যা:</span>
+                              <span className="text-slate-500 font-medium">{isShop ? 'ধরন:' : 'রুম সংখ্যা:'}</span>
                               <span className="font-bold text-slate-900">
-                                {flat.type === 'STANDARD'
+                                {isShop
+                                  ? 'নিচতলা বাণিজ্যিক স্পেস'
+                                  : flat.type === 'STANDARD'
                                   ? '৩ বেড, ৩ বাথ'
                                   : flat.type === 'COMPACT'
                                   ? '২ বেড, ২ বাথ'
@@ -378,7 +413,7 @@ export default async function HomePage() {
                             <div className="mt-4 sm:mt-6 p-3.5 sm:p-5 bg-blue-50/70 rounded-xl sm:rounded-2xl border border-blue-200 flex items-center justify-between">
                               <span className="text-xs sm:text-sm font-bold text-slate-700">মাসিক নির্ধারিত ভাড়া:</span>
                               <span className="text-xl sm:text-2xl lg:text-3xl font-black text-blue-950 font-mono">
-                                {formatCurrency(flat.baseRent, true)}
+                                {flat.baseRent > 0 ? formatCurrency(flat.baseRent, true) : 'আলোচনা সাপেক্ষে'}
                               </span>
                             </div>
                           )}

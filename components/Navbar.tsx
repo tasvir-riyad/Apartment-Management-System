@@ -33,6 +33,9 @@ export default function Navbar({ user }: NavbarProps) {
 
   const handleLogout = async () => {
     try {
+      try {
+        localStorage.removeItem('sayedi_admin_cache');
+      } catch {}
       await fetch('/api/auth/logout', { method: 'POST' });
       router.push('/login');
       router.refresh();
@@ -158,96 +161,104 @@ export default function Navbar({ user }: NavbarProps) {
 
       {/* Mobile Drawer / Navigation Menu (< lg) */}
       {mobileMenuOpen && (
-        <div className="lg:hidden border-t border-slate-800 bg-[#0B1528] px-4 pt-3 pb-5 space-y-3.5 shadow-2xl animate-in slide-in-from-top duration-200">
-          <div className="space-y-1">
-            <Link
-              href="/#flats"
-              onClick={closeMenu}
-              className="flex items-center gap-3 px-3.5 py-2.5 rounded-xl hover:bg-white/10 text-slate-100 hover:text-white font-bold text-sm transition"
-            >
-              <div className="w-7 h-7 rounded-lg bg-blue-900/60 flex items-center justify-center text-amber-300">
-                <Layers className="w-4 h-4" />
-              </div>
-              <span>ফ্ল্যাটসমূহ (All 20 Flats)</span>
-            </Link>
-
-            <Link
-              href="/#features"
-              onClick={closeMenu}
-              className="flex items-center gap-3 px-3.5 py-2.5 rounded-xl hover:bg-white/10 text-slate-100 hover:text-white font-bold text-sm transition"
-            >
-              <div className="w-7 h-7 rounded-lg bg-emerald-950/60 flex items-center justify-center text-emerald-300">
-                <Sparkles className="w-4 h-4" />
-              </div>
-              <span>সুযোগ-সুবিধা (Amenities & Features)</span>
-            </Link>
-
-            <Link
-              href="/#location"
-              onClick={closeMenu}
-              className="flex items-center gap-3 px-3.5 py-2.5 rounded-xl hover:bg-white/10 text-slate-100 hover:text-white font-bold text-sm transition"
-            >
-              <div className="w-7 h-7 rounded-lg bg-red-950/60 flex items-center justify-center text-red-300">
-                <MapPin className="w-4 h-4" />
-              </div>
-              <span>অবস্থান ও যোগাযোগ (Location & Contact)</span>
-            </Link>
-          </div>
-
-          {/* Quick Contact Numbers on Mobile */}
-          <div className="pt-2 border-t border-slate-800/80 grid grid-cols-2 gap-2">
-            <a
-              href="tel:01632443446"
-              className="flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl bg-white/10 hover:bg-white/15 text-xs font-bold text-white transition"
-            >
-              <Phone className="w-3.5 h-3.5 text-amber-300" />
-              <span>01632-443446</span>
-            </a>
-            <a
-              href="https://wa.me/8801815826053"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl bg-emerald-700 hover:bg-emerald-600 text-xs font-bold text-white transition"
-            >
-              <WhatsAppIcon className="w-3.5 h-3.5" />
-              <span>WhatsApp</span>
-            </a>
-          </div>
-
-          {/* User Session links for mobile */}
-          <div className="pt-2 border-t border-slate-800/80">
-            {user ? (
-              <div className="flex items-center gap-2">
-                <Link
-                  href="/admin"
-                  onClick={closeMenu}
-                  className="flex-1 flex items-center justify-center gap-2 bg-blue-700 hover:bg-blue-600 py-2.5 px-4 rounded-xl text-xs font-bold text-white transition"
-                >
-                  <ShieldCheck className="w-4 h-4 text-amber-300" />
-                  <span>অ্যাডমিন ড্যাশবোর্ড</span>
-                </Link>
-                <button
-                  onClick={() => {
-                    closeMenu();
-                    handleLogout();
-                  }}
-                  className="py-2.5 px-4 rounded-xl bg-red-600 hover:bg-red-700 text-xs font-bold text-white transition cursor-pointer"
-                >
-                  <LogOut className="w-4 h-4" />
-                </button>
-              </div>
-            ) : (
+        <>
+          <div
+            className="lg:hidden fixed inset-0 top-16 bg-slate-950/50 backdrop-blur-[1px] z-40"
+            onClick={closeMenu}
+            aria-hidden="true"
+          />
+          <div className="lg:hidden relative z-50 border-t border-slate-800 bg-[#0B1528] px-4 pt-3 pb-5 space-y-3.5 shadow-2xl max-h-[calc(100dvh-4rem)] overflow-y-auto safe-pb">
+            <div className="space-y-1">
               <Link
-                href="/login"
+                href="/#flats"
                 onClick={closeMenu}
-                className="w-full flex items-center justify-center gap-2 py-3 px-4 rounded-xl bg-amber-400 hover:bg-amber-500 text-slate-950 font-bold text-sm shadow transition"
+                className="flex items-center gap-3 px-3.5 py-2.5 min-h-[44px] rounded-xl hover:bg-white/10 active:bg-white/15 text-slate-100 hover:text-white font-bold text-sm transition"
               >
-                <ShieldCheck className="w-4 h-4" />
-                <span>অ্যাডমিন পোর্টাল লগইন</span>
+                <div className="w-8 h-8 rounded-lg bg-blue-900/60 flex items-center justify-center text-amber-300 shrink-0">
+                  <Layers className="w-4 h-4" />
+                </div>
+                <span>ফ্ল্যাট ও দোকানসমূহ (২১ ইউনিট)</span>
               </Link>
-            )}
+
+              <Link
+                href="/#features"
+                onClick={closeMenu}
+                className="flex items-center gap-3 px-3.5 py-2.5 min-h-[44px] rounded-xl hover:bg-white/10 active:bg-white/15 text-slate-100 hover:text-white font-bold text-sm transition"
+              >
+                <div className="w-8 h-8 rounded-lg bg-emerald-950/60 flex items-center justify-center text-emerald-300 shrink-0">
+                  <Sparkles className="w-4 h-4" />
+                </div>
+                <span>সুযোগ-সুবিধা (Amenities & Features)</span>
+              </Link>
+
+              <Link
+                href="/#location"
+                onClick={closeMenu}
+                className="flex items-center gap-3 px-3.5 py-2.5 min-h-[44px] rounded-xl hover:bg-white/10 active:bg-white/15 text-slate-100 hover:text-white font-bold text-sm transition"
+              >
+                <div className="w-8 h-8 rounded-lg bg-red-950/60 flex items-center justify-center text-red-300 shrink-0">
+                  <MapPin className="w-4 h-4" />
+                </div>
+                <span>অবস্থান ও যোগাযোগ (Location & Contact)</span>
+              </Link>
+            </div>
+
+            {/* Quick Contact Numbers on Mobile */}
+            <div className="pt-2 border-t border-slate-800/80 grid grid-cols-2 gap-2">
+              <a
+                href="tel:01632443446"
+                className="flex items-center justify-center gap-1.5 py-2.5 px-3 min-h-[44px] rounded-xl bg-white/10 hover:bg-white/15 text-xs font-bold text-white transition"
+              >
+                <Phone className="w-3.5 h-3.5 text-amber-300" />
+                <span>01632-443446</span>
+              </a>
+              <a
+                href="https://wa.me/8801815826053"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex items-center justify-center gap-1.5 py-2.5 px-3 min-h-[44px] rounded-xl bg-emerald-700 hover:bg-emerald-600 text-xs font-bold text-white transition"
+              >
+                <WhatsAppIcon className="w-3.5 h-3.5" />
+                <span>WhatsApp</span>
+              </a>
+            </div>
+
+            {/* User Session links for mobile */}
+            <div className="pt-2 border-t border-slate-800/80">
+              {user ? (
+                <div className="flex items-center gap-2">
+                  <Link
+                    href="/admin"
+                    onClick={closeMenu}
+                    className="flex-1 flex items-center justify-center gap-2 bg-blue-700 hover:bg-blue-600 py-2.5 px-4 min-h-[44px] rounded-xl text-xs font-bold text-white transition"
+                  >
+                    <ShieldCheck className="w-4 h-4 text-amber-300" />
+                    <span>অ্যাডমিন ড্যাশবোর্ড</span>
+                  </Link>
+                  <button
+                    onClick={() => {
+                      closeMenu();
+                      handleLogout();
+                    }}
+                    className="py-2.5 px-4 min-h-[44px] min-w-[44px] rounded-xl bg-red-600 hover:bg-red-700 text-xs font-bold text-white transition cursor-pointer flex items-center justify-center"
+                    aria-label="লগআউট"
+                  >
+                    <LogOut className="w-4 h-4" />
+                  </button>
+                </div>
+              ) : (
+                <Link
+                  href="/login"
+                  onClick={closeMenu}
+                  className="w-full flex items-center justify-center gap-2 py-3 px-4 min-h-[44px] rounded-xl bg-amber-400 hover:bg-amber-500 text-slate-950 font-bold text-sm shadow transition"
+                >
+                  <ShieldCheck className="w-4 h-4" />
+                  <span>অ্যাডমিন পোর্টাল লগইন</span>
+                </Link>
+              )}
+            </div>
           </div>
-        </div>
+        </>
       )}
     </header>
   );

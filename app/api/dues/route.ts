@@ -1,6 +1,5 @@
 import { NextResponse } from 'next/server';
-import prisma from '@/lib/prisma';
-import { requireAdminSession } from '@/lib/auth';
+import { requireAdminSession, handleApiAuthError } from '@/lib/auth';
 import { calculateAllFlatBalances } from '@/lib/billing';
 
 export async function GET() {
@@ -9,15 +8,21 @@ export async function GET() {
 
     const flatSummaries = await calculateAllFlatBalances();
 
-    // Aggregate statistics
+    // Aggregate statistics (only occupied rentable units count toward expected monthly rent)
     let totalExpectedMonthly = 0;
+    let totalExpectedBaseRentOnly = 0;
+    let totalFullCapacityMonthly = 0;
     let totalDueOverall = 0;
     let totalPaidOverall = 0;
     let flatsOverThresholdCount = 0;
 
     for (const s of flatSummaries) {
       if (s.type !== 'OWNER') {
-        totalExpectedMonthly += s.baseRent + s.liftFee;
+        totalFullCapacityMonthly += s.baseRent + s.liftFee;
+        if (s.isOccupied) {
+          totalExpectedMonthly += s.baseRent + s.liftFee;
+          totalExpectedBaseRentOnly += s.baseRent;
+        }
       }
       totalDueOverall += s.totalDue;
       totalPaidOverall += s.totalPaid;
@@ -30,6 +35,8 @@ export async function GET() {
       success: true,
       summary: {
         totalExpectedMonthly,
+        totalExpectedBaseRentOnly,
+        totalFullCapacityMonthly,
         totalDueOverall,
         totalPaidOverall,
         flatsOverThresholdCount,
@@ -37,7 +44,7 @@ export async function GET() {
       },
       flats: flatSummaries,
     });
-  } catch (error: any) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
+  } catch (error: unknown) {
+    return handleApiAuthError(error);
   }
 }

@@ -1,8 +1,22 @@
 import { NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
-import { requireAdminSession } from '@/lib/auth';
+import { requireAdminSession, handleApiAuthError } from '@/lib/auth';
 import { invalidateBootstrapCache } from '@/lib/cache';
 import bcrypt from 'bcryptjs';
+
+const DOC_METADATA_SELECT = {
+  id: true,
+  tenantId: true,
+  flatId: true,
+  type: true,
+  fileUrl: true,
+  fileName: true,
+  mimeType: true,
+  sizeBytes: true,
+  status: true,
+  reviewNote: true,
+  uploadedAt: true,
+} as const;
 
 export async function GET() {
   try {
@@ -16,11 +30,15 @@ export async function GET() {
         leases: {
           where: { status: 'ACTIVE' },
         },
+        documents: {
+          orderBy: { uploadedAt: 'desc' },
+          select: DOC_METADATA_SELECT,
+        },
       },
     });
     return NextResponse.json({ success: true, tenants });
-  } catch (error: any) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
+  } catch (error: unknown) {
+    return handleApiAuthError(error);
   }
 }
 
@@ -51,6 +69,7 @@ export async function POST(req: Request) {
     if (!flat) return NextResponse.json({ error: 'Flat not found' }, { status: 404 });
 
     // Create tenant
+    const depositVal = Math.max(0, Number(body.advanceAmount ?? body.securityDeposit ?? 0) || 0);
     const tenant = await prisma.tenant.create({
       data: {
         flatId,
@@ -60,26 +79,40 @@ export async function POST(req: Request) {
         email: email || null,
         occupation: occupation || null,
         familyMembersCount: Number(familyMembersCount) || 1,
+        advanceAmount: depositVal,
         moveInDate: new Date(moveInDate),
         isActive: true,
       },
     });
 
-    // Create user login with flat code
+    // Link any flat documents uploaded before tenant creation
+    await prisma.document.updateMany({
+      where: { flatId, tenantId: null },
+      data: { tenantId: tenant.id },
+    });
+
+    // Create user login with flat code (avoid unique email collision)
     const initialPassword = password || 'tenant123';
     const passwordHash = await bcrypt.hash(initialPassword, 12);
+    let safeUserEmail: string | null = null;
+    if (email) {
+      const emailOwner = await prisma.user.findUnique({ where: { email } });
+      if (!emailOwner || emailOwner.username === flat.code) {
+        safeUserEmail = email;
+      }
+    }
 
     await prisma.user.upsert({
       where: { username: flat.code },
       update: {
         passwordHash,
         flatId,
-        email: email || null,
+        ...(safeUserEmail ? { email: safeUserEmail } : {}),
         isActive: true,
       },
       create: {
         username: flat.code,
-        email: email || null,
+        email: safeUserEmail,
         passwordHash,
         role: 'TENANT',
         flatId,
@@ -95,7 +128,7 @@ export async function POST(req: Request) {
         startDate: new Date(moveInDate),
         monthlyRent: flat.baseRent,
         monthlyLiftFee: flat.liftFee,
-        securityDeposit: Number(body.advanceAmount || body.securityDeposit || 0),
+        securityDeposit: depositVal,
         status: 'ACTIVE',
       },
     });
@@ -119,8 +152,8 @@ export async function POST(req: Request) {
 
     invalidateBootstrapCache();
     return NextResponse.json({ success: true, tenant });
-  } catch (error: any) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
+  } catch (error: unknown) {
+    return handleApiAuthError(error);
   }
 }
 
@@ -276,6 +309,7 @@ export async function PUT(req: Request) {
         if (!flat) return NextResponse.json({ error: 'ফ্ল্যাট পাওয়া যায়নি' }, { status: 404 });
 
         const effectiveMoveInDate = moveInDate ? new Date(moveInDate) : new Date();
+        const depositVal = Math.max(0, Number(advanceAmount !== undefined ? advanceAmount : (securityDeposit || 0)) || 0);
 
         const newTenant = await prisma.tenant.create({
           data: {
@@ -289,13 +323,19 @@ export async function PUT(req: Request) {
             occupation: occupation || null,
             permanentAddress: permanentAddress || null,
             familyMembersCount: Number(familyMembersCount) || 1,
+            advanceAmount: depositVal,
             moveInDate: effectiveMoveInDate,
             isActive: true,
           },
         });
 
+        // Link any pre-uploaded documents on this flat to the new tenant
+        await prisma.document.updateMany({
+          where: { flatId, tenantId: null },
+          data: { tenantId: newTenant.id },
+        });
+
         // Create active lease for new tenant
-        const depositVal = Number(advanceAmount !== undefined ? advanceAmount : (securityDeposit || 0));
         await prisma.lease.create({
           data: {
             flatId,
@@ -314,20 +354,27 @@ export async function PUT(req: Request) {
           data: { status: 'OCCUPIED' },
         });
 
-        // Create/Update tenant login account with flat code
+        // Create/Update tenant login account with flat code (guard email uniqueness)
         const initialPassword = 'tenant123';
         const passwordHash = await bcrypt.hash(initialPassword, 12);
+        let safeUserEmail: string | null = null;
+        if (email) {
+          const emailOwner = await prisma.user.findUnique({ where: { email } });
+          if (!emailOwner || emailOwner.username === flat.code) {
+            safeUserEmail = email;
+          }
+        }
         await prisma.user.upsert({
           where: { username: flat.code },
           update: {
             passwordHash,
             flatId,
-            email: email || null,
+            ...(safeUserEmail ? { email: safeUserEmail } : {}),
             isActive: true,
           },
           create: {
             username: flat.code,
-            email: email || null,
+            email: safeUserEmail,
             passwordHash,
             role: 'TENANT',
             flatId,
@@ -342,10 +389,11 @@ export async function PUT(req: Request) {
             action: 'CREATE_TENANT',
             entity: 'TENANT',
             entityId: newTenant.id,
-            details: JSON.stringify({ flatCode: flat.code, tenantName: fullNameBn }),
+            details: JSON.stringify({ flatCode: flat.code, tenantName: fullNameBn, advanceAmount: depositVal }),
           },
         });
 
+        invalidateBootstrapCache();
         return NextResponse.json({ success: true, tenant: newTenant });
       }
 
@@ -366,21 +414,37 @@ export async function PUT(req: Request) {
     if (moveOutDate !== undefined) updatedData.moveOutDate = moveOutDate ? new Date(moveOutDate) : null;
     if (isActive !== undefined) updatedData.isActive = Boolean(isActive);
 
+    const hasExplicitAdvance =
+      (advanceAmount !== undefined && advanceAmount !== '') ||
+      (securityDeposit !== undefined && securityDeposit !== '');
+    const explicitZeroAdvance = advanceAmount === 0 || advanceAmount === '0' || securityDeposit === 0 || securityDeposit === '0';
+    if (hasExplicitAdvance || explicitZeroAdvance) {
+      const depositVal = Math.max(0, Number(advanceAmount !== undefined && advanceAmount !== '' ? advanceAmount : securityDeposit) || 0);
+      updatedData.advanceAmount = depositVal;
+    }
+
     const updatedTenant = await prisma.tenant.update({
       where: { id: targetTenant.id },
       data: updatedData,
       include: { flat: true },
     });
 
-    if (advanceAmount !== undefined || securityDeposit !== undefined) {
-      const depositVal = Number(advanceAmount !== undefined ? advanceAmount : securityDeposit) || 0;
-      const activeLease = await prisma.lease.findFirst({
-        where: { tenantId: targetTenant.id, status: 'ACTIVE' },
-      });
+    const activeLease = await prisma.lease.findFirst({
+      where: { tenantId: targetTenant.id, status: 'ACTIVE' },
+    });
+
+    if (hasExplicitAdvance || explicitZeroAdvance || moveInDate) {
+      const depositVal =
+        updatedData.advanceAmount !== undefined
+          ? updatedData.advanceAmount
+          : (activeLease?.securityDeposit ?? targetTenant.advanceAmount ?? 0);
       if (activeLease) {
         await prisma.lease.update({
           where: { id: activeLease.id },
-          data: { securityDeposit: depositVal },
+          data: {
+            ...(updatedData.advanceAmount !== undefined ? { securityDeposit: depositVal } : {}),
+            ...(moveInDate ? { startDate: new Date(moveInDate) } : {}),
+          },
         });
       } else {
         const flat = await prisma.flat.findUnique({ where: { id: targetTenant.flatId } });
@@ -388,7 +452,7 @@ export async function PUT(req: Request) {
           data: {
             flatId: targetTenant.flatId,
             tenantId: targetTenant.id,
-            startDate: targetTenant.moveInDate || new Date(),
+            startDate: updatedTenant.moveInDate || new Date(),
             monthlyRent: flat?.baseRent || 0,
             monthlyLiftFee: flat?.liftFee || 0,
             securityDeposit: depositVal,
@@ -410,8 +474,8 @@ export async function PUT(req: Request) {
 
     invalidateBootstrapCache();
     return NextResponse.json({ success: true, tenant: updatedTenant });
-  } catch (error: any) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
+  } catch (error: unknown) {
+    return handleApiAuthError(error);
   }
 }
 
@@ -428,8 +492,8 @@ export async function DELETE(req: Request) {
 
     const result = await removeTenantAndVacate(session, tenantId, flatId);
     return NextResponse.json(result);
-  } catch (error: any) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
+  } catch (error: unknown) {
+    return handleApiAuthError(error);
   }
 }
 

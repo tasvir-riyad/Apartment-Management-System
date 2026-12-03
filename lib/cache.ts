@@ -1,5 +1,5 @@
 let bootstrapCache: {
-  data: unknown;
+  data: any;
   timestamp: number;
 } | null = null;
 
@@ -15,7 +15,7 @@ export function getBootstrapCache() {
   return bootstrapCache.data;
 }
 
-export function setBootstrapCache(data: unknown) {
+export function setBootstrapCache(data: any) {
   bootstrapCache = {
     data,
     timestamp: Date.now(),
@@ -25,3 +25,4 @@ export function setBootstrapCache(data: unknown) {
 export function invalidateBootstrapCache() {
   bootstrapCache = null;
 }
+ 

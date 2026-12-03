@@ -33,11 +33,25 @@ export async function GET(req: Request) {
       invalidateBootstrapCache();
     }
 
+    const DOC_METADATA_SELECT = {
+      id: true,
+      tenantId: true,
+      flatId: true,
+      type: true,
+      fileUrl: true,
+      fileName: true,
+      mimeType: true,
+      sizeBytes: true,
+      status: true,
+      reviewNote: true,
+      uploadedAt: true,
+    } as const;
+
     // Fetch all administrative datasets concurrently in one roundtrip
     const [floors, flatSummaries, payments, tenants] = await Promise.all([
-      // 1. Floors & Flats
+      // 1. Floors & Flats (Level 1 to Level 8 ascending)
       prisma.floor.findMany({
-        orderBy: { level: 'desc' },
+        orderBy: { level: 'asc' },
         include: {
           flats: {
             orderBy: { code: 'asc' },
@@ -49,6 +63,10 @@ export async function GET(req: Request) {
                 },
                 include: { tenant: true },
               },
+              documents: {
+                orderBy: { uploadedAt: 'desc' },
+                select: DOC_METADATA_SELECT,
+              },
             },
           },
         },
@@ -57,11 +75,11 @@ export async function GET(req: Request) {
       // 2. High-speed Dues & Ledger Balance
       calculateAllFlatBalances(),
 
-      // 3. Payments ledger
+      // 3. Payments ledger (full history for Rent Details & receipts)
       prisma.payment.findMany({
         where: { isDeleted: false },
-        orderBy: { paidOn: 'desc' },
-        take: 100,
+        orderBy: [{ month: 'desc' }, { paidOn: 'desc' }],
+        take: 500,
         include: {
           flat: {
             include: {
@@ -87,19 +105,29 @@ export async function GET(req: Request) {
           leases: {
             where: { status: 'ACTIVE' },
           },
+          documents: {
+            orderBy: { uploadedAt: 'desc' },
+            select: DOC_METADATA_SELECT,
+          },
         },
       }),
     ]);
 
-    // Aggregate statistics for dues summary
+    // Aggregate statistics for dues summary (only occupied rentable units count toward expected monthly rent)
     let totalExpectedMonthly = 0;
+    let totalExpectedBaseRentOnly = 0;
+    let totalFullCapacityMonthly = 0;
     let totalDueOverall = 0;
     let totalPaidOverall = 0;
     let flatsOverThresholdCount = 0;
 
     for (const s of flatSummaries) {
       if (s.type !== 'OWNER') {
-        totalExpectedMonthly += s.baseRent + s.liftFee;
+        totalFullCapacityMonthly += s.baseRent + s.liftFee;
+        if (s.isOccupied) {
+          totalExpectedMonthly += s.baseRent + s.liftFee;
+          totalExpectedBaseRentOnly += s.baseRent;
+        }
       }
       totalDueOverall += s.totalDue;
       totalPaidOverall += s.totalPaid;
@@ -115,6 +143,8 @@ export async function GET(req: Request) {
         success: true,
         summary: {
           totalExpectedMonthly,
+          totalExpectedBaseRentOnly,
+          totalFullCapacityMonthly,
           totalDueOverall,
           totalPaidOverall,
           flatsOverThresholdCount,

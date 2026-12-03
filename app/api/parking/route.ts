@@ -1,11 +1,24 @@
 import { NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
-import { getCurrentSession, requireAdminSession } from '@/lib/auth';
+import { getCurrentSession, handleApiAuthError } from '@/lib/auth';
 
 export async function GET() {
   try {
+    const session = await getCurrentSession();
+    if (!session) {
+      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    }
+
+    const where: any = { isActive: true };
+    if (session.role === 'TENANT') {
+      if (!session.flatId) {
+        return NextResponse.json({ success: true, vehicles: [] });
+      }
+      where.flatId = session.flatId;
+    }
+
     const vehicles = await prisma.vehicle.findMany({
-      where: { isActive: true },
+      where,
       include: {
         flat: {
           include: { floor: true },
@@ -14,8 +27,8 @@ export async function GET() {
       orderBy: { createdAt: 'desc' },
     });
     return NextResponse.json({ success: true, vehicles });
-  } catch (error: any) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
+  } catch (error) {
+    return handleApiAuthError(error);
   }
 }
 
@@ -47,7 +60,7 @@ export async function POST(req: Request) {
     });
 
     return NextResponse.json({ success: true, vehicle });
-  } catch (error: any) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
+  } catch (error) {
+    return handleApiAuthError(error);
   }
 }

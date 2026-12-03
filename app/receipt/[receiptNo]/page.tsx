@@ -60,8 +60,16 @@ export default function ReceiptViewPage() {
   }
 
   return (
-    <div className="min-h-screen bg-slate-100">
-      <ReceiptModal receipt={receipt} onClose={() => router.back()} />
-    </div>
+    <ReceiptModal
+      receipt={receipt}
+      isStandalone={true}
+      onClose={() => {
+        if (typeof window !== 'undefined' && window.history.length > 1) {
+          router.back();
+        } else {
+          router.push('/');
+        }
+      }}
+    />
   );
 }

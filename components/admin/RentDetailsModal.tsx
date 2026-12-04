@@ -348,28 +348,34 @@ export default function RentDetailsModal({
   const handleSendRowWhatsApp = (payment: any) => {
     const parsed = parsePaymentMeta(payment);
     const waPhone = normalizeWhatsAppPhone(tenant?.phone);
-    const origin = typeof window !== 'undefined' ? window.location.origin : '';
+    const origin =
+      (typeof window !== 'undefined' && window.location.origin) || 'https://www.sayedi-tower.me';
     const url = `${origin}/receipt/${payment.receiptNo}`;
+    const flatCodeDisplay = flat?.code === 'SHOP' ? 'দোকান' : flat?.code || unitTitle;
+    const specificBillLines: string[] = [];
+    if (parsed.liftFee > 0) specificBillLines.push(`লিফট ফি: ${formatMoney(parsed.liftFee)}`);
+    if (parsed.currentBill > 0)
+      specificBillLines.push(`কারেন্ট বিল: ${formatMoney(parsed.currentBill)}`);
+    if (parsed.parkingCharge > 0)
+      specificBillLines.push(`পার্কিং চার্জ: ${formatMoney(parsed.parkingCharge)}`);
+    if (parsed.extraCharge > 0) {
+      specificBillLines.push(`${parsed.extraChargeLabel}: ${formatMoney(parsed.extraCharge)}`);
+    }
+
     const msg = [
-      `🏢 *সাঈদী টাওয়ার — ভাড়ার হিসাব ও রসিদ*`,
-      `ইউনিট: *${unitTitle}*`,
-      `ভাড়াটিয়া: *${tenant?.fullNameBn || 'সম্মানিত বাসিন্দা'}*`,
-      `মাস: *${parsed.billingPeriod}*`,
-      `রসিদ নং: *${payment.receiptNo}*`,
-      `--------------------------------`,
-      `• মূল ভাড়া: ${formatMoney(parsed.baseRent)}`,
-      ...(parsed.liftFee > 0 ? [`• লিফট ফি: ${formatMoney(parsed.liftFee)}`] : []),
-      ...(parsed.currentBill > 0 ? [`• কারেন্ট বিল: ${formatMoney(parsed.currentBill)}`] : []),
-      ...(parsed.parkingCharge > 0 ? [`• পার্কিং চার্জ: ${formatMoney(parsed.parkingCharge)}`] : []),
-      ...(parsed.extraCharge > 0 ? [`• ${parsed.extraChargeLabel}: ${formatMoney(parsed.extraCharge)}`] : []),
-      ...(parsed.previousDue > 0 ? [`• পূর্বের বকেয়া: ${formatMoney(parsed.previousDue)}`] : []),
-      `• সর্বমোট বিল: ${formatMoney(parsed.totalPayable)}`,
-      `• পরিশোধিত: *${formatMoney(parsed.paidAmount)}*`,
-      parsed.remainingAmount > 0
-        ? `• অবশিষ্ট বকেয়া: *${formatMoney(parsed.remainingAmount)}*`
-        : `• অবস্থা: সম্পূর্ণ পরিশোধিত ✅`,
-      `--------------------------------`,
-      `📄 রসিদ দেখুন ও ডাউনলোড করুন: ${url}`,
+      'সাঈদী টাওয়ার(Sayedi Tower) – ভাড়ার রশিদ',
+      '',
+      `ফ্ল্যাট: ${flatCodeDisplay}`,
+      `মাস: ${parsed.billingPeriod}`,
+      `বাড়ি ভাড়া: ${formatMoney(parsed.baseRent)}`,
+      ...specificBillLines,
+      `পূর্বের বকেয়া: ${formatMoney(parsed.previousDue)}`,
+      `মোট: ${formatMoney(parsed.totalPayable)}`,
+      `বকেয়া: ${formatMoney(parsed.remainingAmount)}`,
+      '',
+      `রশিদ দেখুন (PDF): ${url}`,
+      '',
+      'ধন্যবাদ।',
     ].join('\n');
 
     const waUrl = waPhone

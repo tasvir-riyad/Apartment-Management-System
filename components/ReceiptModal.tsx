@@ -381,11 +381,7 @@ export default function ReceiptModal({
     a.click();
     setTimeout(() => URL.revokeObjectURL(dlUrl), 1500);
 
-    const receiptOrigin =
-      (typeof window !== 'undefined' && window.location.origin) || 'https://www.sayedi-tower.me';
-    const introMsg = encodeURIComponent(
-      `সাঈদী টাওয়ার — ${unitDisplay} (${displayMonth}) এর ভাড়ার রশিদ PDF (${receipt.receiptNo}) সংযুক্ত করা হলো।\nরশিদ লিংক: ${receiptOrigin}/receipt/${receipt.receiptNo}`
-    );
+    const introMsg = encodeURIComponent(buildInvoiceText());
 
     // When a specific phone number is provided, ALWAYS take the user directly to that WhatsApp chat!
     if (targetSpecific && waPhone) {
@@ -655,12 +651,7 @@ export default function ReceiptModal({
                         type="button"
                         onClick={() => {
                           const waPhone = normalizeWhatsAppPhone(targetMobile || receipt.tenantPhone);
-                          const origin =
-                            (typeof window !== 'undefined' && window.location.origin) ||
-                            'https://www.sayedi-tower.me';
-                          const intro = encodeURIComponent(
-                            `সাঈদী টাওয়ার — ${unitDisplay} (${displayMonth}) এর ভাড়ার রশিদ PDF (${receipt.receiptNo}) সংযুক্ত করা হলো।\nলিংক: ${origin}/receipt/${receipt.receiptNo}`
-                          );
+                          const intro = encodeURIComponent(buildInvoiceText());
                           window.open(
                             `https://api.whatsapp.com/send?phone=${waPhone}&text=${intro}`,
                             '_blank',

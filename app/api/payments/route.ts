@@ -204,6 +204,7 @@ export async function POST(req: Request) {
       year: yearNum,
       formattedDate,
       billingPeriod,
+      billingPeriodShifted: true,
       baseRent: baseRentNum,
       liftFee: liftFeeNum,
       currentBill: currentBillNum,

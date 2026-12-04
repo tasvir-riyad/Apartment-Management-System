@@ -3,7 +3,7 @@ import prisma from '@/lib/prisma';
 import { requireAdminSession, handleApiAuthError } from '@/lib/auth';
 import { invalidateBootstrapCache } from '@/lib/cache';
 import { amountInBengaliWords } from '@/lib/numbers';
-import { formatUnitLabel } from '@/lib/units';
+import { formatUnitLabel, getPreviousMonthInfo } from '@/lib/units';
 
 const MONTH_NAMES_EN = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const BENGALI_TO_EN_MONTH: Record<string, string> = {
@@ -110,7 +110,10 @@ export async function POST(req: Request) {
     const finalYear = Number(year || new Date().getFullYear());
     const finalMonthName = monthName || 'ডিসেম্বর';
     const derivedMonthNum = BENGALI_MONTH_NUM[finalMonthName] || String(new Date().getMonth() + 1).padStart(2, '0');
-    const targetMonth = billingMonth || `${finalYear}-${derivedMonthNum}`;
+    const issueMonthStr = `${finalYear}-${derivedMonthNum}`;
+    const prevBillingMonth = getPreviousMonthInfo(issueMonthStr);
+    const targetMonth = prevBillingMonth.monthStr;
+    void billingMonth; // Invoice billing month is always 1 month before the receipt date
 
     // Fast Bulk Extra Charge application if selected
     if (applyExtraToAll && extraChargeNum > 0) {
@@ -160,8 +163,8 @@ export async function POST(req: Request) {
     let monthAbbr = MONTH_NAMES_EN[now.getMonth()];
     if (monthName && BENGALI_TO_EN_MONTH[monthName]) {
       monthAbbr = BENGALI_TO_EN_MONTH[monthName];
-    } else if (targetMonth && targetMonth.includes('-')) {
-      const mNum = parseInt(targetMonth.split('-')[1], 10);
+    } else if (issueMonthStr && issueMonthStr.includes('-')) {
+      const mNum = parseInt(issueMonthStr.split('-')[1], 10);
       if (!isNaN(mNum) && mNum >= 1 && mNum <= 12) {
         monthAbbr = MONTH_NAMES_EN[mNum - 1];
       }
@@ -192,7 +195,7 @@ export async function POST(req: Request) {
 
     let paidOnDate = new Date();
     if (hasDate && parsedDay) {
-      const candidate = new Date(`${targetMonth}-${String(parsedDay).padStart(2, '0')}T12:00:00+06:00`);
+      const candidate = new Date(`${issueMonthStr}-${String(parsedDay).padStart(2, '0')}T12:00:00+06:00`);
       if (!isNaN(candidate.getTime())) paidOnDate = candidate;
     }
 
@@ -213,10 +216,13 @@ export async function POST(req: Request) {
       floorEn: flat.floor.labelEn,
       day: hasDate ? parsedDay : null,
       hasDate,
-      monthName: finalMonthName,
-      year: finalYear,
+      issueMonthName: finalMonthName,
+      issueYear: finalYear,
+      monthName: prevBillingMonth.monthNameBn,
+      year: prevBillingMonth.year,
       formattedDate,
-      billingPeriod: `${finalMonthName} ${finalYear}`,
+      billingPeriod: prevBillingMonth.labelBn,
+      billingPeriodShifted: true,
       baseRent: baseRentNum,
       liftFee: liftFeeNum,
       currentBill: currentBillNum,
@@ -331,9 +337,10 @@ export async function POST(req: Request) {
       formattedDate,
       hasDate,
       billingPeriod: receiptMeta.billingPeriod,
+      billingPeriodShifted: true,
       day: hasDate ? parsedDay : null,
-      monthName: finalMonthName,
-      year: finalYear,
+      monthName: prevBillingMonth.monthNameBn,
+      year: prevBillingMonth.year,
       method: paymentMethod,
       referenceNo: referenceNo || null,
       notes: adminNote || '',

@@ -52,6 +52,7 @@ import {
   formatMonthLabelBn,
   formatUnitLabel,
   formatUnitShort,
+  getPreviousMonthInfo,
   isShopUnit,
   normalizeWhatsAppPhone,
   sortFlatsSerially,
@@ -3436,10 +3437,10 @@ export default function AdminDashboardPage() {
                 </div>
               </div>
 
-              {/* Optional Date, Mandatory Month & Year */}
-              <div className="bg-slate-50 p-3.5 rounded-2xl border border-slate-200">
-                <label className="block text-xs font-bold text-slate-800 mb-2">
-                  ইনভয়েসের মাস, বছর ও তারিখ (তারিখ বাধ্যতামূলক নয়):
+              {/* Optional Date, Month & Year (Invoice month automatically shows 1 month before) */}
+              <div className="bg-slate-50 p-3.5 rounded-2xl border border-slate-200 space-y-2.5">
+                <label className="block text-xs font-bold text-slate-800">
+                  রশিদের তারিখ (মাসটি স্বয়ংক্রিয়ভাবে ১ মাস পূর্বের ভাড়ার মাস হিসেবে দেখানো হবে):
                 </label>
                 <div className="grid grid-cols-3 gap-2">
                   <div>
@@ -3455,7 +3456,7 @@ export default function AdminDashboardPage() {
                     />
                   </div>
                   <div>
-                    <span className="text-[11px] text-slate-500 block mb-1">ভাড়ার মাস:</span>
+                    <span className="text-[11px] text-slate-500 block mb-1">তারিখের মাস:</span>
                     <select
                       value={billForm.monthName}
                       onChange={(e) => setBillForm({ ...billForm, monthName: e.target.value })}
@@ -3480,6 +3481,21 @@ export default function AdminDashboardPage() {
                       className="w-full px-2.5 py-2 bg-white border border-slate-300 rounded-lg text-sm font-bold text-center focus:ring-2 focus:ring-blue-900 focus:outline-none font-mono"
                     />
                   </div>
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-blue-50 border border-blue-200 text-[11px] font-bold text-blue-950">
+                  <span>
+                    ইনভয়েসের মাস (১ মাস পূর্বের):{' '}
+                    <strong className="text-blue-900">
+                      {getPreviousMonthInfo(billForm.monthName, billForm.year).labelBn}
+                    </strong>
+                  </span>
+                  <span>
+                    তারিখ:{' '}
+                    <strong className="text-slate-900">
+                      {billForm.day ? `${billForm.day} ` : ''}
+                      {billForm.monthName} {billForm.year}
+                    </strong>
+                  </span>
                 </div>
               </div>
 

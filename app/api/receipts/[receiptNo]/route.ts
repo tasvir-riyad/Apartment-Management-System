@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
 import { amountInBengaliWords } from '@/lib/numbers';
-import { formatUnitLabel } from '@/lib/units';
+import { formatMonthLabelBn, formatUnitLabel, resolveBillingPeriodBn } from '@/lib/units';
 
 export async function GET(
   req: Request,
@@ -70,6 +70,12 @@ export async function GET(
       baseRentPortion + liftPortion + currentBill + parkingCharge + extraCharge + previousDue;
     const balanceDue = meta?.balanceDue ?? payment.remainingAmount ?? Math.max(0, totalPayable - payment.amount);
     const hasDate = meta?.hasDate ?? payment.hasDate ?? true;
+    const resolvedBilling = resolveBillingPeriodBn({
+      billingPeriod: meta?.billingPeriod || payment.billingPeriod || formatMonthLabelBn(payment.month),
+      month: payment.month,
+      hasDate,
+      billingPeriodShifted: Boolean(meta?.billingPeriodShifted),
+    });
 
     const receiptData = {
       receiptNo: payment.receiptNo,
@@ -86,10 +92,11 @@ export async function GET(
       paidOn: payment.paidOn,
       formattedDate: meta?.formattedDate || null,
       hasDate,
-      billingPeriod: meta?.billingPeriod || payment.billingPeriod || payment.month,
+      billingPeriod: resolvedBilling.billingPeriod,
+      billingPeriodShifted: true,
       day: meta?.day || null,
-      monthName: meta?.monthName || null,
-      year: meta?.year || null,
+      monthName: resolvedBilling.billingPeriod.split(' ')[0] || meta?.monthName || null,
+      year: resolvedBilling.billingPeriod.split(' ')[1] || meta?.year || null,
       method: meta?.paymentMethod || payment.method,
       referenceNo: meta?.referenceNo || payment.referenceNo,
       notes: meta?.adminNote || (typeof payment.notes === 'string' && !meta ? payment.notes : ''),

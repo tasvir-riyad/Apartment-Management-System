@@ -71,6 +71,15 @@ export async function PATCH(
       }
     }
 
+    const issueMonthDisplay = oldNotes.issueMonthName || finalMonthName || targetMonth;
+    const issueYearDisplay = oldNotes.issueYear || targetYear;
+    const preservedFormattedDate =
+      hasDate && oldNotes.issueMonthName
+        ? `${day} ${issueMonthDisplay} ${issueYearDisplay}`
+        : hasDate && oldNotes.formattedDate && Number(oldNotes.day) === Number(day)
+        ? oldNotes.formattedDate
+        : formattedDate;
+
     const updatedMeta = {
       ...oldNotes,
       isCustomReport: true,
@@ -79,8 +88,9 @@ export async function PATCH(
       hasDate,
       monthName: finalMonthName || oldNotes.monthName || '',
       year: targetYear,
-      formattedDate,
+      formattedDate: preservedFormattedDate,
       billingPeriod,
+      billingPeriodShifted: true,
       baseRent: baseNum,
       liftFee: liftNum,
       currentBill: currentNum,

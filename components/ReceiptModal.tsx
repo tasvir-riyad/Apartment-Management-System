@@ -23,6 +23,7 @@ import {
   formatLocalPhone,
   formatUnitLabel,
   normalizeWhatsAppPhone,
+  resolveBillingPeriodBn,
 } from '@/lib/units';
 
 export interface ReceiptData {
@@ -202,7 +203,16 @@ export default function ReceiptModal({
     receipt.hasDate === false
       ? 'তারিখ উল্লেখ নেই (মাসিক বিল)'
       : receipt.formattedDate || formatDateDhaka(paidOnDate, lang);
-  const displayMonth = receipt.billingPeriod || receipt.month || '';
+  const displayTextDate =
+    receipt.hasDate === false
+      ? 'তারিখ উল্লেখ নেই'
+      : receipt.formattedDate || formatDateDhaka(paidOnDate, 'bn');
+  const displayMonth = resolveBillingPeriodBn({
+    billingPeriod: receipt.billingPeriod,
+    month: receipt.month,
+    hasDate: receipt.hasDate,
+    billingPeriodShifted: Boolean(receipt.billingPeriodShifted),
+  }).billingPeriod;
 
   // Dynamic itemized rows
   const lineItems: { titleBn: string; titleEn: string; amount: number; tone?: string }[] = [
@@ -251,6 +261,7 @@ export default function ReceiptModal({
       '',
       `ফ্ল্যাট: ${flatCodeDisplay}`,
       `মাস: ${displayMonth}`,
+      `তারিখ: ${displayTextDate}`,
       `বাড়ি ভাড়া: ${formatMoney(baseRentVal)}`,
       ...specificBillLines,
       `পূর্বের বকেয়া: ${formatMoney(prevDueVal)}`,
@@ -354,6 +365,7 @@ export default function ReceiptModal({
       try {
         await navigator.share({
           title: `সাঈদী টাওয়ার ইনভয়েস (${receipt.receiptNo})`,
+          text: buildInvoiceText(),
           files: [pdfFile],
         });
         setShareNotice({

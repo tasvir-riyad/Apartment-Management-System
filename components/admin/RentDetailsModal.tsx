@@ -21,6 +21,7 @@ import {
   formatMonthLabelBn,
   formatUnitLabel,
   normalizeWhatsAppPhone,
+  resolveBillingPeriodBn,
 } from '@/lib/units';
 import { toBanglaDigits } from '@/lib/numbers';
 
@@ -62,7 +63,13 @@ function parsePaymentMeta(p: any) {
   );
   const hasDate = p.hasDate !== undefined ? Boolean(p.hasDate) : meta?.hasDate !== false;
   const day = meta?.day ?? null;
-  const billingPeriod = p.billingPeriod || meta?.billingPeriod || formatMonthLabelBn(p.month);
+  const resolvedBilling = resolveBillingPeriodBn({
+    billingPeriod: p.billingPeriod || meta?.billingPeriod || formatMonthLabelBn(p.month),
+    month: p.month,
+    hasDate,
+    billingPeriodShifted: Boolean(meta?.billingPeriodShifted),
+  });
+  const billingPeriod = resolvedBilling.billingPeriod;
 
   return {
     baseRent,
@@ -83,6 +90,7 @@ function parsePaymentMeta(p: any) {
         ? new Date(p.paidOn).toLocaleDateString('bn-BD')
         : `${billingPeriod} (তারিখ ঐচ্ছিক)`),
     billingPeriod,
+    resolvedMonthStr: resolvedBilling.monthStr || p.month,
     adminNote: meta?.adminNote || (meta ? '' : p.notes || ''),
   };
 }
@@ -241,7 +249,7 @@ export default function RentDetailsModal({
     const parsed = parsePaymentMeta(payment);
     setEditingPaymentId(payment.id);
     setFormState({
-      month: payment.month,
+      month: parsed.resolvedMonthStr || payment.month,
       day: parsed.hasDate && parsed.day ? String(parsed.day) : '',
       baseRent: toNumStr(parsed.baseRent),
       liftFee: toNumStr(parsed.liftFee),
@@ -346,6 +354,7 @@ export default function RentDetailsModal({
       '',
       `ফ্ল্যাট: ${flatCodeDisplay}`,
       `মাস: ${parsed.billingPeriod}`,
+      `তারিখ: ${parsed.hasDate ? parsed.formattedDate : 'তারিখ উল্লেখ নেই'}`,
       `বাড়ি ভাড়া: ${formatMoney(parsed.baseRent)}`,
       ...specificBillLines,
       `পূর্বের বকেয়া: ${formatMoney(parsed.previousDue)}`,

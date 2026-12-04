@@ -109,6 +109,23 @@ export default function ReceiptModal({
   );
 
   const buildPdfForElement = async (element: HTMLElement) => {
+    const imgs = Array.from(element.querySelectorAll('img'));
+    await Promise.all(
+      imgs.map(async (imgEl) => {
+        if (!imgEl.complete) {
+          await new Promise<void>((resolve) => {
+            const done = () => resolve();
+            imgEl.addEventListener('load', done, { once: true });
+            imgEl.addEventListener('error', done, { once: true });
+            setTimeout(done, 3000);
+          });
+        }
+        if (typeof imgEl.decode === 'function') {
+          await imgEl.decode().catch(() => {});
+        }
+      })
+    );
+
     const { toPng } = await import('html-to-image');
     const { jsPDF } = await import('jspdf');
     const dataUrl = await toPng(element, {
@@ -878,17 +895,31 @@ export default function ReceiptModal({
             </div>
 
             {/* Dual Signatures */}
-            <div className="pt-7 mt-2 border-t border-dashed border-slate-300 flex justify-between items-end gap-4 text-xs relative z-10">
+            <div className="pt-4 mt-2 border-t border-dashed border-slate-300 flex justify-between items-start gap-4 text-xs relative z-10">
               <div className="text-center">
+                <div className="h-12 sm:h-14"></div>
                 <div className="w-28 sm:w-44 border-b border-slate-400 mb-1.5 mx-auto"></div>
                 <span className="text-slate-700 font-bold block">ভাড়াটিয়ার স্বাক্ষর</span>
-                <span className="text-[10px] text-slate-400">Tenant Signature</span>
+                <span className="text-[10px] text-slate-400 block">Tenant Signature</span>
               </div>
 
               <div className="text-center">
-                <div className="w-28 sm:w-44 border-b-2 border-slate-800 mb-1.5 mx-auto"></div>
+                <div className="h-12 sm:h-14 flex items-end justify-center mb-0.5">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src="/images/manager-signature.png"
+                    alt="মালিক / ম্যানেজার স্বাক্ষর"
+                    loading="eager"
+                    decoding="sync"
+                    className="max-h-12 sm:max-h-14 w-auto object-contain select-none pointer-events-none"
+                  />
+                </div>
+                <div className="w-32 sm:w-44 border-b-2 border-slate-800 mb-1.5 mx-auto"></div>
                 <span className="font-black text-slate-900 block">মালিক / ম্যানেজার স্বাক্ষর</span>
-                <span className="text-[10px] text-slate-500 font-semibold">
+                <span className="text-[10px] text-slate-700 font-bold block">
+                  ইস্যু তারিখ: {displayTextDate}
+                </span>
+                <span className="text-[10px] text-slate-500 font-semibold block">
                   সাঈদী টাওয়ার, লোহাগাড়া
                 </span>
               </div>

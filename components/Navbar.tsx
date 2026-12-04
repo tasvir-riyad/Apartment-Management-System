@@ -223,8 +223,7 @@ export default function Navbar({ user }: NavbarProps) {
               </a>
             </div>
 
-            {/* User Session links for mobile */}
-            <div className="pt-2 border-t border-slate-800/80">
+            <div className="pt-2 border-t border-slate-800/80 space-y-2">
               {user ? (
                 <div className="flex items-center gap-2">
                   <Link
@@ -256,6 +255,14 @@ export default function Navbar({ user }: NavbarProps) {
                   <span>অ্যাডমিন পোর্টাল লগইন</span>
                 </Link>
               )}
+              <button
+                type="button"
+                onClick={closeMenu}
+                className="w-full flex items-center justify-center gap-1.5 py-2.5 px-4 min-h-[42px] rounded-xl bg-white/10 hover:bg-white/20 border border-white/20 text-xs font-bold text-white transition cursor-pointer"
+              >
+                <X className="w-4 h-4 text-amber-300" />
+                <span>পেছনে / মেনু বন্ধ করুন</span>
+              </button>
             </div>
           </div>
         </>

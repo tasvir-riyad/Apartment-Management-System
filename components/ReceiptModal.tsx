@@ -5,7 +5,6 @@ import { useLanguage } from '@/contexts/LanguageContext';
 import {
   Printer,
   Download,
-  X,
   CheckCircle2,
   Building2,
   Phone,
@@ -15,6 +14,8 @@ import {
   MessageSquare,
   Share2,
   Home,
+  ArrowLeft,
+  Users,
 } from 'lucide-react';
 import WhatsAppIcon from '@/components/WhatsAppIcon';
 import { formatDateDhaka, toBanglaDigits } from '@/lib/numbers';
@@ -311,13 +312,12 @@ export default function ReceiptModal({
     window.location.href = `sms:${target}?body=${encodeURIComponent(smsText)}`;
   };
 
-  const handleSharePdfNative = async () => {
+  const handleOpenWhatsAppForTarget = async (targetSpecific: boolean) => {
     if (!receiptCardRef.current || sharingPdf) return;
     setShareNotice(null);
     setSharePendingRetry(false);
     const fileName = `Sayedi-Tower-Invoice-${receipt.receiptNo}.pdf`;
 
-    // Fast synchronous path if pre-rendered PDF is ready (preserves Android/iOS transient user activation)
     let pdfFile: File | null =
       cachedPdfRef.current?.receiptNo === receipt.receiptNo ? cachedPdfRef.current.file : null;
 
@@ -333,7 +333,7 @@ export default function ReceiptModal({
         console.error('PDF build error:', err);
         setShareNotice({
           type: 'warning',
-          text: 'PDF তৈরি করা যায়নি। নিচের "PDF ডাউনলোড" বা "প্রিন্ট" ব্যবহার করুন।',
+          text: 'PDF তৈরি করা যায়নি। নিচের "PDF" বা "প্রিন্ট" ব্যবহার করুন।',
         });
         setSharingPdf(false);
         return;
@@ -341,11 +341,16 @@ export default function ReceiptModal({
       setSharingPdf(false);
     }
 
-    if (
+    const rawPhone = formatLocalPhone(targetMobile || receipt.tenantPhone);
+    const waPhone = targetSpecific ? normalizeWhatsAppPhone(rawPhone) : '';
+
+    // Save/download PDF locally on desktop OR share real PDF file via mobile Share Sheet
+    const canShareFiles =
       typeof navigator !== 'undefined' &&
-      navigator.canShare &&
-      navigator.canShare({ files: [pdfFile] })
-    ) {
+      Boolean(navigator.canShare) &&
+      navigator.canShare({ files: [pdfFile] });
+
+    if (!targetSpecific && canShareFiles) {
       try {
         await navigator.share({
           title: `সাঈদী টাওয়ার ইনভয়েস (${receipt.receiptNo})`,
@@ -353,7 +358,7 @@ export default function ReceiptModal({
         });
         setShareNotice({
           type: 'success',
-          text: 'PDF ফাইল শেয়ার খোলা হয়েছে! WhatsApp বেছে নিয়ে ১ জন বা একাধিক ব্যক্তিকে সরাসরি PDF পাঠাতে পারবেন।',
+          text: 'WhatsApp-এ আপনার পছন্দের যেকোনো নম্বরে PDF পাঠানো হয়েছে।',
         });
         return;
       } catch (err: any) {
@@ -362,14 +367,14 @@ export default function ReceiptModal({
           setSharePendingRetry(true);
           setShareNotice({
             type: 'info',
-            text: 'PDF প্রস্তুত হয়েছে! সরাসরি WhatsApp শেয়ার খুলতে নিচের "প্রস্তুত PDF এখন শেয়ার করুন" বাটনে একবার ট্যাপ করুন।',
+            text: 'PDF প্রস্তুত হয়েছে! সরাসরি শেয়ার করতে আবার বাটনে ট্যাপ করুন।',
           });
           return;
         }
       }
     }
 
-    // Desktop / non-Web-Share-Files fallback: download actual PDF + open WhatsApp chat
+    // Download actual PDF file first so it's immediately ready to attach in WhatsApp
     const dlUrl = URL.createObjectURL(pdfFile);
     const a = document.createElement('a');
     a.href = dlUrl;
@@ -377,19 +382,61 @@ export default function ReceiptModal({
     a.click();
     URL.revokeObjectURL(dlUrl);
 
-    const waPhone = normalizeWhatsAppPhone(targetMobile || receipt.tenantPhone);
+    // On mobile share-capable browsers when a specific number IS set:
+    // copy the phone number to clipboard if available, then open target number chat OR share sheet!
+    if (targetSpecific && waPhone) {
+      if (canShareFiles) {
+        try {
+          if (rawPhone && navigator.clipboard?.writeText) {
+            await navigator.clipboard.writeText(rawPhone);
+          }
+        } catch {}
+        try {
+          await navigator.share({
+            title: `সাঈদী টাওয়ার ইনভয়েস (${receipt.receiptNo})`,
+            files: [pdfFile],
+          });
+          setShareNotice({
+            type: 'info',
+            text: `নম্বর (${rawPhone}) কপি করা হয়েছে — WhatsApp-এ উক্ত নম্বর বা যেকোনো ব্যক্তিকে বেছে PDF পাঠান। নম্বরে WhatsApp না থাকলে নিচের "অন্য নম্বরে পাঠান" ব্যবহার করুন।`,
+          });
+          return;
+        } catch (err: any) {
+          if (err?.name === 'AbortError') return;
+        }
+      }
+
+      const introMsg = encodeURIComponent(
+        `সাঈদী টাওয়ার — ${unitDisplay} (${displayMonth}) এর ভাড়ার রশিদ PDF (${receipt.receiptNo}) সংযুক্ত করা হলো।\nলিংক: ${(typeof window !== 'undefined' && window.location.origin) || 'https://www.sayedi-tower.me'}/receipt/${receipt.receiptNo}`
+      );
+      window.open(
+        `https://api.whatsapp.com/send?phone=${waPhone}&text=${introMsg}`,
+        '_blank',
+        'noopener,noreferrer'
+      );
+      setShareNotice({
+        type: 'info',
+        text: `${rawPhone} নম্বরের WhatsApp খোলা হয়েছে এবং PDF (${fileName}) ডাউনলোড হয়েছে। যদি এই নম্বরে WhatsApp না থাকে, নিচের "অন্য যেকোনো নম্বরে পাঠান" বাটনে ট্যাপ করুন।`,
+      });
+      return;
+    }
+
+    // Open generic WhatsApp contact chooser (no phone= lock) so admin can pick ANYONE
     const introMsg = encodeURIComponent(
-      `🏢 সাঈদী টাওয়ার — ${unitDisplay} (${displayMonth}) এর ভাড়ার ইনভয়েস PDF (${receipt.receiptNo}) সংযুক্ত করা হলো।`
+      `সাঈদী টাওয়ার — ${unitDisplay} (${displayMonth}) এর ভাড়ার রশিদ PDF (${receipt.receiptNo}) সংযুক্ত করা হলো।\nলিংক: ${(typeof window !== 'undefined' && window.location.origin) || 'https://www.sayedi-tower.me'}/receipt/${receipt.receiptNo}`
     );
-    const waUrl = waPhone
-      ? `https://api.whatsapp.com/send?phone=${waPhone}&text=${introMsg}`
-      : `https://api.whatsapp.com/send?text=${introMsg}`;
-    window.open(waUrl, '_blank', 'noopener,noreferrer');
+    window.open(
+      `https://api.whatsapp.com/send?text=${introMsg}`,
+      '_blank',
+      'noopener,noreferrer'
+    );
     setShareNotice({
       type: 'info',
-      text: `এই ব্রাউজারে সরাসরি ফাইল শেয়ার সাপোর্ট না থাকায় PDF (${fileName}) ডাউনলোড হয়েছে এবং WhatsApp খোলা হয়েছে — চ্যাটে PDF ফাইলটি Attach করে দিন।`,
+      text: `PDF (${fileName}) ডাউনলোড হয়েছে এবং WhatsApp কন্টাক্ট তালিকা খোলা হয়েছে — আপনার পছন্দের যেকোনো ব্যক্তিকে পাঠিয়ে দিন।`,
     });
   };
+
+  const handleSharePdfNative = () => handleOpenWhatsAppForTarget(true);
 
   const handleCopyText = async () => {
     try {
@@ -505,11 +552,21 @@ export default function ReceiptModal({
 
               <button
                 onClick={onClose}
-                className="p-2 text-slate-600 hover:text-slate-900 rounded-xl hover:bg-slate-100 transition cursor-pointer min-w-[40px] min-h-[40px] flex items-center justify-center border border-slate-200"
-                aria-label="Close"
-                title={isStandalone ? 'হোমপেজ' : 'বন্ধ করুন'}
+                className="px-3 py-2 text-slate-900 bg-slate-100 hover:bg-slate-200 border border-slate-300 rounded-xl transition cursor-pointer min-h-[40px] inline-flex items-center gap-1.5 text-xs font-bold shrink-0"
+                aria-label={isStandalone ? 'হোমপেজ' : 'পেছনে যান'}
+                title={isStandalone ? 'হোমপেজ' : 'পেছনে যান'}
               >
-                {isStandalone ? <Home className="w-4 h-4" /> : <X className="w-4 h-4" />}
+                {isStandalone ? (
+                  <>
+                    <Home className="w-4 h-4 text-blue-900" />
+                    <span>হোম</span>
+                  </>
+                ) : (
+                  <>
+                    <ArrowLeft className="w-4 h-4 text-blue-900" />
+                    <span>পেছনে</span>
+                  </>
+                )}
               </button>
             </div>
           </div>
@@ -534,22 +591,37 @@ export default function ReceiptModal({
                   />
                 </div>
 
-                <button
-                  type="button"
-                  onClick={handleSharePdfNative}
-                  disabled={sharingPdf}
-                  className="w-full sm:w-auto flex items-center justify-center gap-1.5 px-4 py-2 bg-[#25D366] hover:bg-[#1ebe5b] disabled:opacity-60 text-white rounded-xl text-xs font-black transition cursor-pointer shadow-xs min-h-[42px]"
-                  title="সরাসরি PDF ফাইল WhatsApp-এ শেয়ার করুন"
-                >
-                  <WhatsAppIcon className="w-4 h-4 text-white shrink-0" />
-                  <span>
-                    {sharingPdf
-                      ? 'PDF তৈরি হচ্ছে...'
-                      : sharePendingRetry
-                      ? 'প্রস্তুত PDF এখন শেয়ার করুন'
-                      : 'WhatsApp-এ সরাসরি PDF পাঠান'}
-                  </span>
-                </button>
+                <div className="flex flex-col xs:flex-row gap-1.5 w-full sm:w-auto">
+                  <button
+                    type="button"
+                    onClick={handleSharePdfNative}
+                    disabled={sharingPdf}
+                    className="flex-1 sm:flex-initial flex items-center justify-center gap-1.5 px-4 py-2 bg-[#25D366] hover:bg-[#1ebe5b] disabled:opacity-60 text-white rounded-xl text-xs font-black transition cursor-pointer shadow-xs min-h-[42px]"
+                    title="নির্দিষ্ট নম্বরে সরাসরি PDF ফাইল WhatsApp-এ পাঠান"
+                  >
+                    <WhatsAppIcon className="w-4 h-4 text-white shrink-0" />
+                    <span>
+                      {sharingPdf
+                        ? 'PDF তৈরি হচ্ছে...'
+                        : sharePendingRetry
+                        ? 'প্রস্তুত PDF এখন শেয়ার করুন'
+                        : 'WhatsApp-এ সরাসরি PDF পাঠান'}
+                    </span>
+                  </button>
+
+                  {normalizeWhatsAppPhone(targetMobile || receipt.tenantPhone) && (
+                    <button
+                      type="button"
+                      onClick={() => handleOpenWhatsAppForTarget(false)}
+                      disabled={sharingPdf}
+                      className="flex items-center justify-center gap-1.5 px-3 py-2 bg-white hover:bg-slate-100 text-slate-900 border border-slate-300 rounded-xl text-xs font-bold transition cursor-pointer min-h-[42px] shrink-0"
+                      title="নম্বরে WhatsApp না থাকলে অন্য যেকোনো ব্যক্তিকে পাঠান"
+                    >
+                      <Users className="w-3.5 h-3.5 text-emerald-700" />
+                      <span>অন্য নম্বরে পাঠান</span>
+                    </button>
+                  )}
+                </div>
               </div>
 
               {/* Quick Secondary Row: SMS, Copy, PDF Ready Status */}
@@ -591,7 +663,7 @@ export default function ReceiptModal({
               {/* Feedback Banner */}
               {shareNotice && (
                 <div
-                  className={`p-2.5 rounded-xl text-[11px] font-bold border ${
+                  className={`p-2.5 rounded-xl text-[11px] font-bold border space-y-2 ${
                     shareNotice.type === 'success'
                       ? 'bg-emerald-100 border-emerald-300 text-emerald-950'
                       : shareNotice.type === 'warning'
@@ -599,7 +671,40 @@ export default function ReceiptModal({
                       : 'bg-blue-50 border-blue-200 text-blue-950'
                   }`}
                 >
-                  {shareNotice.text}
+                  <p>{shareNotice.text}</p>
+                  {normalizeWhatsAppPhone(targetMobile || receipt.tenantPhone) && (
+                    <div className="flex flex-wrap gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const waPhone = normalizeWhatsAppPhone(targetMobile || receipt.tenantPhone);
+                          const origin =
+                            (typeof window !== 'undefined' && window.location.origin) ||
+                            'https://www.sayedi-tower.me';
+                          const intro = encodeURIComponent(
+                            `সাঈদী টাওয়ার — ${unitDisplay} (${displayMonth}) এর ভাড়ার রশিদ PDF (${receipt.receiptNo}) সংযুক্ত করা হলো।\nলিংক: ${origin}/receipt/${receipt.receiptNo}`
+                          );
+                          window.open(
+                            `https://api.whatsapp.com/send?phone=${waPhone}&text=${intro}`,
+                            '_blank',
+                            'noopener,noreferrer'
+                          );
+                        }}
+                        className="px-2.5 py-1.5 bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg text-[11px] font-bold cursor-pointer inline-flex items-center gap-1 min-h-[34px]"
+                      >
+                        <WhatsAppIcon className="w-3 h-3 text-white" />
+                        <span>নির্দিষ্ট নম্বরে চ্যাট ({formatLocalPhone(targetMobile || receipt.tenantPhone)})</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleOpenWhatsAppForTarget(false)}
+                        className="px-2.5 py-1.5 bg-white hover:bg-slate-100 text-slate-900 border border-slate-300 rounded-lg text-[11px] font-bold cursor-pointer inline-flex items-center gap-1 min-h-[34px]"
+                      >
+                        <Users className="w-3 h-3 text-blue-900" />
+                        <span>WhatsApp না থাকলে অন্য কাউকে পাঠান</span>
+                      </button>
+                    </div>
+                  )}
                 </div>
               )}
             </div>

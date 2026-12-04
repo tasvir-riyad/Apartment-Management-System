@@ -56,10 +56,10 @@ export default function LoginPage() {
             <div className="flex items-center justify-between mb-3">
               <Link
                 href="/"
-                className="text-xs bg-white/15 hover:bg-white/25 text-white px-2.5 py-1.5 rounded-lg font-medium inline-flex items-center gap-1 transition min-h-[36px]"
+                className="text-xs bg-white/15 hover:bg-white/25 border border-white/30 text-white px-3 py-1.5 rounded-xl font-bold inline-flex items-center gap-1.5 transition min-h-[38px]"
               >
-                <Home className="w-3.5 h-3.5" />
-                <span>মূল সাইট</span>
+                <Home className="w-3.5 h-3.5 text-amber-300" />
+                <span>← মূল সাইট</span>
               </Link>
               <span className="text-[10px] text-amber-300 font-mono bg-blue-950/80 px-2.5 py-1 rounded-full border border-blue-400/30">
                 Admin Only

@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import { X, Download, ExternalLink, FileText, ShieldCheck, File } from 'lucide-react';
+import { Download, ExternalLink, FileText, ShieldCheck, File, ArrowLeft } from 'lucide-react';
 
 export interface AdminDocItem {
   id: string;
@@ -77,10 +77,11 @@ export default function DocumentViewerModal({
 
             <button
               onClick={onClose}
-              className="sm:hidden p-2 rounded-xl bg-white/10 hover:bg-white/20 text-white transition cursor-pointer min-w-[40px] min-h-[40px] flex items-center justify-center shrink-0"
-              aria-label="Close"
+              className="sm:hidden px-3 py-2 rounded-xl bg-white/15 hover:bg-white/25 border border-white/30 text-white text-xs font-bold transition cursor-pointer min-h-[40px] inline-flex items-center gap-1 shrink-0"
+              aria-label="পেছনে"
             >
-              <X className="w-4 h-4" />
+              <ArrowLeft className="w-4 h-4 text-amber-300" />
+              <span>পেছনে</span>
             </button>
           </div>
 
@@ -104,10 +105,11 @@ export default function DocumentViewerModal({
             </a>
             <button
               onClick={onClose}
-              className="hidden sm:flex p-2 rounded-xl bg-white/10 hover:bg-white/20 text-white transition cursor-pointer min-w-[40px] min-h-[40px] items-center justify-center"
-              aria-label="Close"
+              className="hidden sm:inline-flex px-3 py-2 rounded-xl bg-white/15 hover:bg-white/25 border border-white/30 text-white text-xs font-bold transition cursor-pointer min-h-[40px] items-center gap-1.5"
+              aria-label="পেছনে"
             >
-              <X className="w-4 h-4" />
+              <ArrowLeft className="w-4 h-4 text-amber-300" />
+              <span>পেছনে</span>
             </button>
           </div>
         </div>

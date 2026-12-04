@@ -2,7 +2,6 @@
 
 import React, { useMemo, useState } from 'react';
 import {
-  X,
   Calendar,
   Plus,
   Edit,
@@ -13,6 +12,7 @@ import {
   Zap,
   Car,
   Wallet,
+  ArrowLeft,
 } from 'lucide-react';
 import WhatsAppIcon from '@/components/WhatsAppIcon';
 import { useLanguage } from '@/contexts/LanguageContext';
@@ -114,6 +114,11 @@ export default function RentDetailsModal({
   const currentMonthNum = currentNow.getMonth() + 1;
   const defaultMonth = `${currentYear}-${String(currentMonthNum).padStart(2, '0')}`;
 
+  const toNumStr = (val: unknown) => {
+    const num = Number(val || 0);
+    return num === 0 ? '' : String(num);
+  };
+
   const initBase = Number(flat?.baseRent || 0);
   const initLift = Number(flat?.liftFee || 0);
   const initCurr = Number(flat?.currentBill || 0);
@@ -123,13 +128,13 @@ export default function RentDetailsModal({
   const [formState, setFormState] = useState({
     month: defaultMonth,
     day: '',
-    baseRent: initBase,
-    liftFee: initLift,
-    currentBill: initCurr,
-    parkingCharge: initPark,
-    extraCharge: 0,
+    baseRent: toNumStr(initBase),
+    liftFee: toNumStr(initLift),
+    currentBill: toNumStr(initCurr),
+    parkingCharge: toNumStr(initPark),
+    extraCharge: '',
     extraChargeLabel: 'অতিরিক্ত চার্জ',
-    previousDue: initDue,
+    previousDue: toNumStr(initDue),
     paidAmount: String(initBase + initLift + initCurr + initPark + initDue),
     method: 'CASH',
     referenceNo: '',
@@ -222,13 +227,13 @@ export default function RentDetailsModal({
     setFormState({
       month: targetMonth,
       day: '',
-      baseRent: base,
-      liftFee: lift,
-      currentBill: curr,
-      parkingCharge: park,
-      extraCharge: 0,
+      baseRent: toNumStr(base),
+      liftFee: toNumStr(lift),
+      currentBill: toNumStr(curr),
+      parkingCharge: toNumStr(park),
+      extraCharge: '',
       extraChargeLabel: 'অতিরিক্ত চার্জ',
-      previousDue: currentManualDue,
+      previousDue: toNumStr(currentManualDue),
       paidAmount: String(base + lift + curr + park + currentManualDue),
       method: 'CASH',
       referenceNo: '',
@@ -244,13 +249,13 @@ export default function RentDetailsModal({
     setFormState({
       month: payment.month,
       day: parsed.hasDate && parsed.day ? String(parsed.day) : '',
-      baseRent: parsed.baseRent,
-      liftFee: parsed.liftFee,
-      currentBill: parsed.currentBill,
-      parkingCharge: parsed.parkingCharge,
-      extraCharge: parsed.extraCharge,
+      baseRent: toNumStr(parsed.baseRent),
+      liftFee: toNumStr(parsed.liftFee),
+      currentBill: toNumStr(parsed.currentBill),
+      parkingCharge: toNumStr(parsed.parkingCharge),
+      extraCharge: toNumStr(parsed.extraCharge),
       extraChargeLabel: parsed.extraChargeLabel,
-      previousDue: parsed.previousDue,
+      previousDue: toNumStr(parsed.previousDue),
       paidAmount: String(parsed.paidAmount),
       method: payment.method || 'CASH',
       referenceNo: payment.referenceNo || '',
@@ -397,10 +402,11 @@ export default function RentDetailsModal({
           </div>
           <button
             onClick={onClose}
-            className="p-2 rounded-xl bg-white/10 hover:bg-white/20 text-white cursor-pointer min-w-[40px] min-h-[40px] flex items-center justify-center shrink-0"
-            aria-label="বন্ধ করুন"
+            className="px-3 py-2 rounded-xl bg-white/15 hover:bg-white/25 border border-white/30 text-white cursor-pointer min-h-[40px] inline-flex items-center gap-1.5 text-xs font-bold shrink-0"
+            aria-label="পেছনে"
           >
-            <X className="w-5 h-5" />
+            <ArrowLeft className="w-4 h-4 text-amber-300" />
+            <span>পেছনে</span>
           </button>
         </div>
 
@@ -565,9 +571,10 @@ export default function RentDetailsModal({
                     setShowAddForm(false);
                     setEditingPaymentId(null);
                   }}
-                  className="text-xs font-bold text-slate-500 hover:text-slate-800 cursor-pointer"
+                  className="px-3 py-1.5 min-h-[36px] rounded-xl bg-white border border-slate-300 text-xs font-bold text-slate-800 hover:bg-slate-100 cursor-pointer inline-flex items-center gap-1"
                 >
-                  বন্ধ করুন ✕
+                  <ArrowLeft className="w-3.5 h-3.5" />
+                  <span>পেছনে</span>
                 </button>
               </div>
 
@@ -620,8 +627,9 @@ export default function RentDetailsModal({
                   <input
                     type="number"
                     min="0"
+                    placeholder="0"
                     value={formState.baseRent}
-                    onChange={(e) => setFormState({ ...formState, baseRent: Number(e.target.value) })}
+                    onChange={(e) => setFormState({ ...formState, baseRent: e.target.value })}
                     className="w-full px-2.5 py-2 bg-white border border-slate-300 rounded-xl font-bold font-mono"
                   />
                 </div>
@@ -630,8 +638,9 @@ export default function RentDetailsModal({
                   <input
                     type="number"
                     min="0"
+                    placeholder="0"
                     value={formState.liftFee}
-                    onChange={(e) => setFormState({ ...formState, liftFee: Number(e.target.value) })}
+                    onChange={(e) => setFormState({ ...formState, liftFee: e.target.value })}
                     className="w-full px-2.5 py-2 bg-white border border-slate-300 rounded-xl font-bold font-mono"
                   />
                 </div>
@@ -640,9 +649,10 @@ export default function RentDetailsModal({
                   <input
                     type="number"
                     min="0"
+                    placeholder="0"
                     value={formState.currentBill}
                     onChange={(e) =>
-                      setFormState({ ...formState, currentBill: Number(e.target.value) })
+                      setFormState({ ...formState, currentBill: e.target.value })
                     }
                     className="w-full px-2.5 py-2 bg-white border border-cyan-300 rounded-xl font-bold font-mono"
                   />
@@ -652,9 +662,10 @@ export default function RentDetailsModal({
                   <input
                     type="number"
                     min="0"
+                    placeholder="0"
                     value={formState.parkingCharge}
                     onChange={(e) =>
-                      setFormState({ ...formState, parkingCharge: Number(e.target.value) })
+                      setFormState({ ...formState, parkingCharge: e.target.value })
                     }
                     className="w-full px-2.5 py-2 bg-white border border-indigo-300 rounded-xl font-bold font-mono"
                   />
@@ -664,9 +675,10 @@ export default function RentDetailsModal({
                   <input
                     type="number"
                     min="0"
+                    placeholder="0"
                     value={formState.extraCharge}
                     onChange={(e) =>
-                      setFormState({ ...formState, extraCharge: Number(e.target.value) })
+                      setFormState({ ...formState, extraCharge: e.target.value })
                     }
                     className="w-full px-2.5 py-2 bg-white border border-slate-300 rounded-xl font-bold font-mono"
                   />
@@ -676,9 +688,10 @@ export default function RentDetailsModal({
                   <input
                     type="number"
                     min="0"
+                    placeholder="0"
                     value={formState.previousDue}
                     onChange={(e) =>
-                      setFormState({ ...formState, previousDue: Number(e.target.value) })
+                      setFormState({ ...formState, previousDue: e.target.value })
                     }
                     className="w-full px-2.5 py-2 bg-white border border-red-300 rounded-xl font-bold font-mono text-red-700"
                   />

@@ -31,7 +31,6 @@ import {
   ShieldCheck,
   Lock,
   FileText,
-  Home,
   UserCheck,
   UserX,
   FileBadge,
@@ -100,22 +99,22 @@ export default function AdminDashboardPage() {
   const [chargeEditModalOpen, setChargeEditModalOpen] = useState(false);
   const [targetChargeFlat, setTargetChargeFlat] = useState<any>(null);
   const [chargeEditForm, setChargeEditForm] = useState({
-    baseRent: 0,
-    liftFee: 0,
-    currentBill: 0,
-    parkingCharge: 0,
+    baseRent: '',
+    liftFee: '',
+    currentBill: '',
+    parkingCharge: '',
   });
 
   // 2. Bulk Lift Fee (Dashboard Quick Control)
   const [bulkLiftMode, setBulkLiftMode] = useState<'ALL' | 'SELECTED'>('ALL');
   const [bulkLiftAction, setBulkLiftAction] = useState<'SET' | 'ADD'>('SET');
-  const [bulkLiftFee, setBulkLiftFee] = useState<number>(500);
+  const [bulkLiftFee, setBulkLiftFee] = useState<string>('500');
   const [selectedLiftFlatIds, setSelectedLiftFlatIds] = useState<string[]>([]);
 
   // 3. Extra / Hidden Charge (Dashboard Quick Control)
   const [extraChargeMode, setExtraChargeMode] = useState<'ALL' | 'SELECTED'>('ALL');
   const [extraChargeLabel, setExtraChargeLabel] = useState<string>('অতিরিক্ত সার্ভিস ও বিবিধ চার্জ');
-  const [extraChargeAmount, setExtraChargeAmount] = useState<number>(500);
+  const [extraChargeAmount, setExtraChargeAmount] = useState<string>('500');
   const [selectedExtraFlatIds, setSelectedExtraFlatIds] = useState<string[]>([]);
 
   // 4. Invoice / Bill Report & Receipt Generator Modal
@@ -128,14 +127,14 @@ export default function AdminDashboardPage() {
     monthName: BENGALI_MONTHS[new Date().getMonth()] || 'ডিসেম্বর',
     year: new Date().getFullYear(),
     billingMonth: `${new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, '0')}`,
-    baseRent: 0,
-    liftFee: 0,
-    currentBill: 0,
-    parkingCharge: 0,
-    extraCharge: 0,
+    baseRent: '',
+    liftFee: '',
+    currentBill: '',
+    parkingCharge: '',
+    extraCharge: '',
     extraChargeLabel: 'অতিরিক্ত সার্ভিস ও বিবিধ চার্জ',
     applyExtraToAll: false,
-    previousDue: 0,
+    previousDue: '',
     paidAmount: '' as string,
     paymentMethod: 'CASH',
     referenceNo: '',
@@ -147,7 +146,7 @@ export default function AdminDashboardPage() {
   const [dueModalOpen, setDueModalOpen] = useState(false);
   const [targetDueFlat, setTargetDueFlat] = useState<any>(null);
   const [dueAction, setDueAction] = useState<'ADD' | 'SET' | 'CLEAR_ALL' | 'PARTIAL'>('ADD');
-  const [dueAmountInput, setDueAmountInput] = useState<number>(0);
+  const [dueAmountInput, setDueAmountInput] = useState<string>('');
   const [dueNoteInput, setDueNoteInput] = useState<string>('');
 
   // 6. Rent Details Modal (Building View -> History from Move-in Date to Present)
@@ -510,14 +509,19 @@ export default function AdminDashboardPage() {
     return payments.find((p) => p.flatId === flatId && !p.isDeleted) || null;
   };
 
+  const toNumStr = (val: unknown) => {
+    const num = Number(val || 0);
+    return num === 0 ? '' : String(num);
+  };
+
   // Handler: Open Unified Charges Edit Modal
   const openChargeEditModal = (flat: any) => {
     setTargetChargeFlat(flat);
     setChargeEditForm({
-      baseRent: Number(flat.baseRent || 0),
-      liftFee: Number(flat.liftFee || 0),
-      currentBill: Number(flat.currentBill || 0),
-      parkingCharge: Number(flat.parkingCharge || 0),
+      baseRent: toNumStr(flat.baseRent),
+      liftFee: toNumStr(flat.liftFee),
+      currentBill: toNumStr(flat.currentBill),
+      parkingCharge: toNumStr(flat.parkingCharge),
     });
     setChargeEditModalOpen(true);
   };
@@ -529,7 +533,7 @@ export default function AdminDashboardPage() {
 
     triggerActionWithPasswordConfirmation(
       'ভাড়া ও চার্জ পরিবর্তন নিশ্চিতকরণ',
-      `${unitTitle} এর মূল ভাড়া (৳${Number(chargeEditForm.baseRent).toLocaleString('en-IN')}), লিফট ফি, কারেন্ট বিল ও পার্কিং চার্জ হালনাগাদ করতে অ্যাডমিন পাসওয়ার্ড দিন।`,
+      `${unitTitle} এর মূল ভাড়া (৳${Number(chargeEditForm.baseRent || 0).toLocaleString('en-IN')}), লিফট ফি, কারেন্ট বিল ও পার্কিং চার্জ হালনাগাদ করতে অ্যাডমিন পাসওয়ার্ড দিন।`,
       async () => {
         try {
           const res = await fetch('/api/flats', {
@@ -537,10 +541,10 @@ export default function AdminDashboardPage() {
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
               id: targetChargeFlat.id,
-              baseRent: Number(chargeEditForm.baseRent),
-              liftFee: Number(chargeEditForm.liftFee),
-              currentBill: Number(chargeEditForm.currentBill),
-              parkingCharge: Number(chargeEditForm.parkingCharge),
+              baseRent: Number(chargeEditForm.baseRent || 0),
+              liftFee: Number(chargeEditForm.liftFee || 0),
+              currentBill: Number(chargeEditForm.currentBill || 0),
+              parkingCharge: Number(chargeEditForm.parkingCharge || 0),
             }),
           });
           const data = await res.json();
@@ -666,14 +670,14 @@ export default function AdminDashboardPage() {
       monthName: todayMonthName,
       year: todayYear,
       billingMonth: monthStr,
-      baseRent: base,
-      liftFee: lift,
-      currentBill: currBill,
-      parkingCharge: parkCharge,
-      extraCharge: 0,
+      baseRent: toNumStr(base),
+      liftFee: toNumStr(lift),
+      currentBill: toNumStr(currBill),
+      parkingCharge: toNumStr(parkCharge),
+      extraCharge: '',
       extraChargeLabel: 'অতিরিক্ত সার্ভিস ও বিবিধ চার্জ',
       applyExtraToAll: false,
-      previousDue: currentDue,
+      previousDue: toNumStr(currentDue),
       paidAmount: String(total),
       paymentMethod: 'CASH',
       referenceNo: '',
@@ -703,11 +707,11 @@ export default function AdminDashboardPage() {
       flatId: target.id,
       tenantName: activeTenant?.fullNameBn || activeTenant?.fullNameEn || '',
       tenantPhone: activeTenant?.phone || '',
-      baseRent: base,
-      liftFee: lift,
-      currentBill: currBill,
-      parkingCharge: parkCharge,
-      previousDue: currentDue,
+      baseRent: toNumStr(base),
+      liftFee: toNumStr(lift),
+      currentBill: toNumStr(currBill),
+      parkingCharge: toNumStr(parkCharge),
+      previousDue: toNumStr(currentDue),
       paidAmount: String(total),
     }));
   };
@@ -735,6 +739,12 @@ export default function AdminDashboardPage() {
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
               ...billForm,
+              baseRent: Number(billForm.baseRent || 0),
+              liftFee: Number(billForm.liftFee || 0),
+              currentBill: Number(billForm.currentBill || 0),
+              parkingCharge: Number(billForm.parkingCharge || 0),
+              extraCharge: Number(billForm.extraCharge || 0),
+              previousDue: Number(billForm.previousDue || 0),
               day: billForm.day ? Number(billForm.day) : null,
               billingMonth: derivedBillingMonth,
               paidAmount: Number(billForm.paidAmount),
@@ -776,7 +786,7 @@ export default function AdminDashboardPage() {
 
     setTargetDueFlat(flat);
     setDueAction(alertAmt > 0 && currentDue === 0 ? 'ADD' : currentDue > 0 ? 'PARTIAL' : 'ADD');
-    setDueAmountInput(alertAmt > 0 && currentDue === 0 ? alertAmt : currentDue);
+    setDueAmountInput(toNumStr(alertAmt > 0 && currentDue === 0 ? alertAmt : currentDue));
     setDueNoteInput('');
     setDueModalOpen(true);
   };
@@ -1138,61 +1148,69 @@ export default function AdminDashboardPage() {
     <div className="min-h-screen bg-slate-100 flex flex-col text-slate-900 font-sans safe-pb">
       <Navbar user={currentUser} />
 
-      {/* Top Header & Smooth Back Navigation Bar */}
+      {/* Top Header & Smooth Back Navigation Bar (Organized Single-Home Layout) */}
       <div className="bg-white border-b border-slate-200 px-3 sm:px-8 py-3 shadow-xs">
         <div className="max-w-7xl mx-auto flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-4">
-          <div className="flex items-center gap-2 sm:gap-3 min-w-0">
-            <Link
-              href="/"
-              className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 hover:text-slate-950 font-bold text-xs transition border border-slate-300 min-h-[38px] shrink-0"
-              title="মূল পাবলিক ওয়েবসাইটে ফিরে যান"
-            >
-              <ArrowLeft className="w-3.5 h-3.5 text-blue-900" />
-              <span className="hidden xs:inline">মূল ওয়েবসাইট</span>
-              <span className="xs:hidden">হোম</span>
-            </Link>
-            <div className="h-6 w-px bg-slate-200 hidden sm:block"></div>
-            <div className="min-w-0">
-              <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap">
-                <span className="px-2 py-0.5 rounded bg-blue-900 text-white font-bold text-[10px] sm:text-[11px] shrink-0">
-                  অ্যাডমিন প্যানেল
-                </span>
-                <h2 className="text-sm sm:text-base lg:text-lg font-black text-slate-900 truncate">
-                  সাঈদী টাওয়ার — প্রশাসনিক ও হিসাব কন্ট্রোল
-                </h2>
-              </div>
-              <p className="text-[11px] sm:text-xs text-slate-500 truncate hidden sm:block">
-                লোহাগাড়া, চট্টগ্রাম • লেভেল ১ থেকে ৮ ({toBanglaDigits(dashboardStats.totalUnits)} ইউনিট • ফ্ল্যাট ও দোকান)
-              </p>
-            </div>
-          </div>
+          <div className="flex items-center justify-between sm:justify-start gap-2.5 sm:gap-3 min-w-0">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <Link
+                href="/"
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs transition shadow-xs min-h-[40px] shrink-0"
+                title="মূল ওয়েবসাইটে ফিরে যান"
+              >
+                <ArrowLeft className="w-4 h-4 text-amber-300" />
+                <span className="sm:hidden">হোম</span>
+                <span className="hidden sm:inline">মূল ওয়েবসাইট</span>
+              </Link>
 
-          <div className="flex items-center gap-2 self-stretch sm:self-auto">
+              <div className="h-6 w-px bg-slate-200 hidden sm:block shrink-0"></div>
+
+              <div className="min-w-0">
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <span className="px-2 py-0.5 rounded bg-blue-900 text-white font-bold text-[10px] sm:text-[11px] shrink-0">
+                    অ্যাডমিন প্যানেল
+                  </span>
+                  <h2 className="text-sm sm:text-base lg:text-lg font-black text-slate-900 truncate">
+                    সাঈদী টাওয়ার কন্ট্রোল
+                  </h2>
+                </div>
+                <p className="text-[11px] sm:text-xs text-slate-500 truncate hidden md:block">
+                  লোহাগাড়া, চট্টগ্রাম • লেভেল ১ থেকে ৮ ({toBanglaDigits(dashboardStats.totalUnits)} ইউনিট • ফ্ল্যাট ও দোকান)
+                </p>
+              </div>
+            </div>
+
+            {/* Mobile-only compact refresh button on Row 1 */}
             <button
               type="button"
               onClick={() => fetchData(true)}
               disabled={isRefreshing}
-              className="inline-flex items-center justify-center gap-1.5 px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold rounded-xl border border-slate-300 transition cursor-pointer min-h-[42px] min-w-[42px]"
+              className="sm:hidden inline-flex items-center justify-center p-2 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-xl border border-slate-300 transition cursor-pointer min-h-[40px] min-w-[40px] shrink-0"
+              title="সর্বশেষ ডাটা রিফ্রেশ করুন"
+              aria-label="ডাটা রিফ্রেশ"
+            >
+              <RefreshCw className={`w-4 h-4 text-blue-900 ${isRefreshing ? 'animate-spin' : ''}`} />
+            </button>
+          </div>
+
+          <div className="flex items-center gap-2 w-full sm:w-auto">
+            <button
+              type="button"
+              onClick={() => fetchData(true)}
+              disabled={isRefreshing}
+              className="hidden sm:inline-flex items-center justify-center gap-1.5 px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold rounded-xl border border-slate-300 transition cursor-pointer min-h-[42px]"
               title="সর্বশেষ ডাটা রিফ্রেশ করুন"
             >
               <RefreshCw className={`w-4 h-4 text-blue-900 ${isRefreshing ? 'animate-spin' : ''}`} />
-              <span className="hidden md:inline">রিফ্রেশ</span>
+              <span>রিফ্রেশ</span>
             </button>
             <button
               onClick={() => openBillReportModal()}
-              className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 px-3 sm:px-3.5 py-2 bg-amber-500 hover:bg-amber-600 text-slate-950 text-xs font-black rounded-xl transition shadow-xs cursor-pointer min-h-[42px]"
+              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-amber-500 hover:bg-amber-600 text-slate-950 text-xs sm:text-sm font-black rounded-xl transition shadow-xs cursor-pointer min-h-[42px]"
             >
               <FileText className="w-4 h-4" />
               <span>ভাড়ার রশিদ তৈরি</span>
             </button>
-            <Link
-              href="/"
-              className="inline-flex items-center justify-center gap-1.5 px-3 py-2 bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold rounded-xl transition shadow-xs min-h-[42px] min-w-[42px]"
-              aria-label="হোমপেজ দেখুন"
-            >
-              <Home className="w-4 h-4 text-amber-300" />
-              <span className="hidden sm:inline">হোমপেজ দেখুন</span>
-            </Link>
           </div>
         </div>
       </div>
@@ -1444,8 +1462,9 @@ export default function AdminDashboardPage() {
                         min="0"
                         step="50"
                         required
+                        placeholder="0"
                         value={bulkLiftFee}
-                        onChange={(e) => setBulkLiftFee(Number(e.target.value))}
+                        onChange={(e) => setBulkLiftFee(e.target.value)}
                         className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-sm font-black text-slate-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-amber-500"
                       />
                     </div>
@@ -1581,8 +1600,9 @@ export default function AdminDashboardPage() {
                         min="1"
                         step="50"
                         required
+                        placeholder="0"
                         value={extraChargeAmount}
-                        onChange={(e) => setExtraChargeAmount(Number(e.target.value))}
+                        onChange={(e) => setExtraChargeAmount(e.target.value)}
                         className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-sm font-black text-slate-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-900"
                       />
                     </div>
@@ -2675,18 +2695,20 @@ export default function AdminDashboardPage() {
       {chargeEditModalOpen && targetChargeFlat && (
         <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/60 p-0 sm:p-4 backdrop-blur-xs overflow-y-auto">
           <div className="bg-white rounded-t-3xl sm:rounded-3xl p-4 sm:p-8 max-w-md w-full shadow-2xl border border-slate-200 sm:my-auto max-h-[92dvh] sm:max-h-[94vh] overflow-y-auto overscroll-contain safe-pb">
-            <div className="flex items-center justify-between pb-4 border-b border-slate-200 mb-5">
-              <div className="flex items-center gap-2">
+            <div className="flex items-center justify-between gap-2 pb-4 border-b border-slate-200 mb-5">
+              <div className="flex items-center gap-2 min-w-0">
                 <Edit className="w-5 h-5 text-emerald-700 shrink-0" />
-                <h3 className="font-black text-base sm:text-lg text-slate-900">
+                <h3 className="font-black text-base sm:text-lg text-slate-900 truncate">
                   ভাড়া ও চার্জ নির্ধারণ — {formatUnitLabel(targetChargeFlat, 'bn')}
                 </h3>
               </div>
               <button
+                type="button"
                 onClick={() => setChargeEditModalOpen(false)}
-                className="text-slate-400 hover:text-slate-600 font-bold text-base p-1.5 cursor-pointer"
+                className="inline-flex items-center gap-1 px-3 py-1.5 min-h-[38px] rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-300 text-slate-900 font-bold text-xs cursor-pointer shrink-0"
               >
-                ✕
+                <ArrowLeft className="w-3.5 h-3.5 text-blue-900" />
+                <span>পেছনে</span>
               </button>
             </div>
 
@@ -2698,10 +2720,10 @@ export default function AdminDashboardPage() {
                 <input
                   type="number"
                   min="0"
-                  required
+                  placeholder="0"
                   value={chargeEditForm.baseRent}
                   onChange={(e) =>
-                    setChargeEditForm({ ...chargeEditForm, baseRent: Number(e.target.value) })
+                    setChargeEditForm({ ...chargeEditForm, baseRent: e.target.value })
                   }
                   className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-base font-black text-slate-900 focus:bg-white focus:ring-2 focus:ring-emerald-600 focus:outline-none font-mono"
                 />
@@ -2714,10 +2736,10 @@ export default function AdminDashboardPage() {
                 <input
                   type="number"
                   min="0"
-                  required
+                  placeholder="0"
                   value={chargeEditForm.liftFee}
                   onChange={(e) =>
-                    setChargeEditForm({ ...chargeEditForm, liftFee: Number(e.target.value) })
+                    setChargeEditForm({ ...chargeEditForm, liftFee: e.target.value })
                   }
                   className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-base font-bold text-amber-800 focus:bg-white focus:ring-2 focus:ring-amber-500 focus:outline-none font-mono"
                 />
@@ -2732,10 +2754,10 @@ export default function AdminDashboardPage() {
                   <input
                     type="number"
                     min="0"
-                    required
+                    placeholder="0"
                     value={chargeEditForm.currentBill}
                     onChange={(e) =>
-                      setChargeEditForm({ ...chargeEditForm, currentBill: Number(e.target.value) })
+                      setChargeEditForm({ ...chargeEditForm, currentBill: e.target.value })
                     }
                     className="w-full px-3 py-2.5 bg-cyan-50/50 border border-cyan-300 rounded-xl text-sm font-black text-cyan-950 focus:bg-white focus:ring-2 focus:ring-cyan-600 focus:outline-none font-mono"
                   />
@@ -2749,12 +2771,12 @@ export default function AdminDashboardPage() {
                   <input
                     type="number"
                     min="0"
-                    required
+                    placeholder="0"
                     value={chargeEditForm.parkingCharge}
                     onChange={(e) =>
                       setChargeEditForm({
                         ...chargeEditForm,
-                        parkingCharge: Number(e.target.value),
+                        parkingCharge: e.target.value,
                       })
                     }
                     className="w-full px-3 py-2.5 bg-indigo-50/50 border border-indigo-300 rounded-xl text-sm font-black text-indigo-950 focus:bg-white focus:ring-2 focus:ring-indigo-600 focus:outline-none font-mono"
@@ -2800,18 +2822,20 @@ export default function AdminDashboardPage() {
       {dueModalOpen && targetDueFlat && (
         <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/60 p-0 sm:p-4 backdrop-blur-xs overflow-y-auto">
           <div className="bg-white rounded-t-3xl sm:rounded-3xl p-4 sm:p-8 max-w-md w-full shadow-2xl border border-slate-200 sm:my-auto max-h-[92dvh] sm:max-h-[94vh] overflow-y-auto overscroll-contain safe-pb">
-            <div className="flex items-center justify-between pb-4 border-b border-slate-200 mb-5">
-              <div className="flex items-center gap-2">
+            <div className="flex items-center justify-between gap-2 pb-4 border-b border-slate-200 mb-5">
+              <div className="flex items-center gap-2 min-w-0">
                 <Wallet className="w-5 h-5 text-blue-900 shrink-0" />
-                <h3 className="font-black text-base sm:text-lg text-slate-900">
+                <h3 className="font-black text-base sm:text-lg text-slate-900 truncate">
                   বকেয়া ব্যবস্থাপনা — {formatUnitLabel(targetDueFlat, 'bn')}
                 </h3>
               </div>
               <button
+                type="button"
                 onClick={() => setDueModalOpen(false)}
-                className="text-slate-400 hover:text-slate-600 font-bold text-base p-1.5 cursor-pointer"
+                className="inline-flex items-center gap-1 px-3 py-1.5 min-h-[38px] rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-300 text-slate-900 font-bold text-xs cursor-pointer shrink-0"
               >
-                ✕
+                <ArrowLeft className="w-3.5 h-3.5 text-blue-900" />
+                <span>পেছনে</span>
               </button>
             </div>
 
@@ -2902,9 +2926,10 @@ export default function AdminDashboardPage() {
                   <input
                     type="number"
                     min="0"
+                    placeholder="0"
                     required
                     value={dueAmountInput}
-                    onChange={(e) => setDueAmountInput(Number(e.target.value))}
+                    onChange={(e) => setDueAmountInput(e.target.value)}
                     className="w-full px-3 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-sm font-black text-slate-900 focus:bg-white focus:ring-2 focus:ring-blue-900 focus:outline-none font-mono"
                   />
                 </div>
@@ -2962,10 +2987,12 @@ export default function AdminDashboardPage() {
                 </div>
               </div>
               <button
+                type="button"
                 onClick={() => setTenantEditModalOpen(false)}
-                className="text-slate-400 hover:text-slate-600 font-bold text-base p-1.5 cursor-pointer"
+                className="inline-flex items-center gap-1 px-3 py-1.5 min-h-[38px] rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-300 text-slate-900 font-bold text-xs cursor-pointer shrink-0"
               >
-                ✕
+                <ArrowLeft className="w-3.5 h-3.5 text-blue-900" />
+                <span>পেছনে</span>
               </button>
             </div>
 
@@ -3142,10 +3169,12 @@ export default function AdminDashboardPage() {
                 </div>
               </div>
               <button
+                type="button"
                 onClick={() => setDocUploadModalOpen(false)}
-                className="text-slate-400 hover:text-slate-600 font-bold text-base p-1 cursor-pointer"
+                className="inline-flex items-center gap-1 px-3 py-1.5 min-h-[38px] rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-300 text-slate-900 font-bold text-xs cursor-pointer shrink-0"
               >
-                ✕
+                <ArrowLeft className="w-3.5 h-3.5 text-blue-900" />
+                <span>পেছনে</span>
               </button>
             </div>
 
@@ -3223,6 +3252,16 @@ export default function AdminDashboardPage() {
       {occupancyConfirmModalOpen && targetTenantForOccupancy && (
         <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/70 p-0 sm:p-4 backdrop-blur-xs overflow-y-auto">
           <div className="bg-white rounded-t-3xl sm:rounded-3xl p-4 sm:p-8 max-w-md w-full shadow-2xl border-2 border-amber-400 sm:my-auto max-h-[92dvh] sm:max-h-[94vh] overflow-y-auto overscroll-contain safe-pb">
+            <div className="flex justify-end mb-2">
+              <button
+                type="button"
+                onClick={() => setOccupancyConfirmModalOpen(false)}
+                className="inline-flex items-center gap-1 px-3 py-1.5 min-h-[36px] rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-300 text-slate-900 font-bold text-xs cursor-pointer"
+              >
+                <ArrowLeft className="w-3.5 h-3.5 text-blue-900" />
+                <span>পেছনে</span>
+              </button>
+            </div>
             <div className="w-12 h-12 rounded-2xl bg-amber-100 border border-amber-300 flex items-center justify-center mx-auto mb-4 text-amber-700">
               <AlertTriangle className="w-7 h-7" />
             </div>
@@ -3306,10 +3345,12 @@ export default function AdminDashboardPage() {
                 </div>
               </div>
               <button
+                type="button"
                 onClick={() => setBillReportModalOpen(false)}
-                className="text-slate-400 hover:text-slate-600 font-bold text-base p-1.5 cursor-pointer"
+                className="inline-flex items-center gap-1 px-3 py-1.5 min-h-[38px] rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-300 text-slate-900 font-bold text-xs cursor-pointer shrink-0"
               >
-                ✕
+                <ArrowLeft className="w-3.5 h-3.5 text-blue-900" />
+                <span>পেছনে</span>
               </button>
             </div>
 
@@ -3415,20 +3456,20 @@ export default function AdminDashboardPage() {
                   <input
                     type="number"
                     min="0"
-                    required
+                    placeholder="0"
                     value={billForm.baseRent}
                     onChange={(e) => {
-                      const val = Number(e.target.value);
+                      const valStr = e.target.value;
                       setBillForm({
                         ...billForm,
-                        baseRent: val,
+                        baseRent: valStr,
                         paidAmount: String(
-                          val +
-                            billForm.liftFee +
-                            billForm.currentBill +
-                            billForm.parkingCharge +
-                            billForm.extraCharge +
-                            billForm.previousDue
+                          Number(valStr || 0) +
+                            Number(billForm.liftFee || 0) +
+                            Number(billForm.currentBill || 0) +
+                            Number(billForm.parkingCharge || 0) +
+                            Number(billForm.extraCharge || 0) +
+                            Number(billForm.previousDue || 0)
                         ),
                       });
                     }}
@@ -3440,20 +3481,20 @@ export default function AdminDashboardPage() {
                   <input
                     type="number"
                     min="0"
-                    required
+                    placeholder="0"
                     value={billForm.liftFee}
                     onChange={(e) => {
-                      const val = Number(e.target.value);
+                      const valStr = e.target.value;
                       setBillForm({
                         ...billForm,
-                        liftFee: val,
+                        liftFee: valStr,
                         paidAmount: String(
-                          billForm.baseRent +
-                            val +
-                            billForm.currentBill +
-                            billForm.parkingCharge +
-                            billForm.extraCharge +
-                            billForm.previousDue
+                          Number(billForm.baseRent || 0) +
+                            Number(valStr || 0) +
+                            Number(billForm.currentBill || 0) +
+                            Number(billForm.parkingCharge || 0) +
+                            Number(billForm.extraCharge || 0) +
+                            Number(billForm.previousDue || 0)
                         ),
                       });
                     }}
@@ -3465,19 +3506,20 @@ export default function AdminDashboardPage() {
                   <input
                     type="number"
                     min="0"
+                    placeholder="0"
                     value={billForm.currentBill}
                     onChange={(e) => {
-                      const val = Number(e.target.value);
+                      const valStr = e.target.value;
                       setBillForm({
                         ...billForm,
-                        currentBill: val,
+                        currentBill: valStr,
                         paidAmount: String(
-                          billForm.baseRent +
-                            billForm.liftFee +
-                            val +
-                            billForm.parkingCharge +
-                            billForm.extraCharge +
-                            billForm.previousDue
+                          Number(billForm.baseRent || 0) +
+                            Number(billForm.liftFee || 0) +
+                            Number(valStr || 0) +
+                            Number(billForm.parkingCharge || 0) +
+                            Number(billForm.extraCharge || 0) +
+                            Number(billForm.previousDue || 0)
                         ),
                       });
                     }}
@@ -3489,19 +3531,20 @@ export default function AdminDashboardPage() {
                   <input
                     type="number"
                     min="0"
+                    placeholder="0"
                     value={billForm.parkingCharge}
                     onChange={(e) => {
-                      const val = Number(e.target.value);
+                      const valStr = e.target.value;
                       setBillForm({
                         ...billForm,
-                        parkingCharge: val,
+                        parkingCharge: valStr,
                         paidAmount: String(
-                          billForm.baseRent +
-                            billForm.liftFee +
-                            billForm.currentBill +
-                            val +
-                            billForm.extraCharge +
-                            billForm.previousDue
+                          Number(billForm.baseRent || 0) +
+                            Number(billForm.liftFee || 0) +
+                            Number(billForm.currentBill || 0) +
+                            Number(valStr || 0) +
+                            Number(billForm.extraCharge || 0) +
+                            Number(billForm.previousDue || 0)
                         ),
                       });
                     }}
@@ -3520,19 +3563,20 @@ export default function AdminDashboardPage() {
                     <input
                       type="number"
                       min="0"
+                      placeholder="0"
                       value={billForm.extraCharge}
                       onChange={(e) => {
-                        const val = Number(e.target.value);
+                        const valStr = e.target.value;
                         setBillForm({
                           ...billForm,
-                          extraCharge: val,
+                          extraCharge: valStr,
                           paidAmount: String(
-                            billForm.baseRent +
-                              billForm.liftFee +
-                              billForm.currentBill +
-                              billForm.parkingCharge +
-                              val +
-                              billForm.previousDue
+                            Number(billForm.baseRent || 0) +
+                              Number(billForm.liftFee || 0) +
+                              Number(billForm.currentBill || 0) +
+                              Number(billForm.parkingCharge || 0) +
+                              Number(valStr || 0) +
+                              Number(billForm.previousDue || 0)
                           ),
                         });
                       }}
@@ -3566,19 +3610,20 @@ export default function AdminDashboardPage() {
                 <input
                   type="number"
                   min="0"
+                  placeholder="0"
                   value={billForm.previousDue}
                   onChange={(e) => {
-                    const val = Number(e.target.value);
+                    const valStr = e.target.value;
                     setBillForm({
                       ...billForm,
-                      previousDue: val,
+                      previousDue: valStr,
                       paidAmount: String(
-                        billForm.baseRent +
-                          billForm.liftFee +
-                          billForm.currentBill +
-                          billForm.parkingCharge +
-                          billForm.extraCharge +
-                          val
+                        Number(billForm.baseRent || 0) +
+                          Number(billForm.liftFee || 0) +
+                          Number(billForm.currentBill || 0) +
+                          Number(billForm.parkingCharge || 0) +
+                          Number(billForm.extraCharge || 0) +
+                          Number(valStr || 0)
                       ),
                     });
                   }}
@@ -3740,6 +3785,22 @@ export default function AdminDashboardPage() {
       {passwordModalOpen && pendingAction && (
         <div className="fixed inset-0 z-[99] flex items-end sm:items-center justify-center bg-black/75 p-0 sm:p-4 backdrop-blur-xs overflow-y-auto">
           <div className="bg-white rounded-t-3xl sm:rounded-3xl p-4 sm:p-7 max-w-md w-full shadow-2xl border-2 border-blue-900 sm:my-auto max-h-[92dvh] sm:max-h-[94vh] overflow-y-auto overscroll-contain safe-pb">
+            <div className="flex justify-end mb-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setPasswordModalOpen(false);
+                  setPendingAction(null);
+                  setConfirmPasswordInput('');
+                  setPasswordVerificationError('');
+                }}
+                disabled={isVerifyingPassword}
+                className="inline-flex items-center gap-1 px-3 py-1.5 min-h-[36px] rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-300 text-slate-900 font-bold text-xs cursor-pointer"
+              >
+                <ArrowLeft className="w-3.5 h-3.5 text-blue-900" />
+                <span>পেছনে</span>
+              </button>
+            </div>
             <div className="w-12 h-12 rounded-2xl bg-blue-100 border border-blue-200 flex items-center justify-center mx-auto mb-4 text-blue-900">
               <Lock className="w-6 h-6" />
             </div>

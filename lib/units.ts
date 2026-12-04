@@ -100,6 +100,7 @@ export function normalizeWhatsAppPhone(phone?: string | null): string {
   const ascii = toEnglishDigits(phone).replace(/^O/i, '0');
   const digits = ascii.replace(/\D/g, '');
   if (!digits) return '';
+  if (digits.startsWith('8800')) return '880' + digits.slice(4);
   if (digits.startsWith('880')) return digits;
   if (digits.startsWith('0')) return '88' + digits;
   if (digits.length === 10) return '880' + digits;

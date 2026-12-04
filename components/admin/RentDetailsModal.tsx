@@ -34,11 +34,6 @@ interface RentDetailsModalProps {
   onViewReceipt: (receiptNo: string) => void;
   onOpenDueModal: (flat: any) => void;
   onDataChanged: (message: string) => Promise<void>;
-  triggerPasswordConfirm: (
-    title: string,
-    description: string,
-    execute: () => Promise<void>
-  ) => void;
 }
 
 function parsePaymentMeta(p: any) {
@@ -102,7 +97,6 @@ export default function RentDetailsModal({
   onViewReceipt,
   onOpenDueModal,
   onDataChanged,
-  triggerPasswordConfirm,
 }: RentDetailsModalProps) {
   const { formatMoney } = useLanguage();
   const [showPreMoveIn, setShowPreMoveIn] = useState(false);
@@ -265,84 +259,69 @@ export default function RentDetailsModal({
     setShowAddForm(true);
   };
 
-  const handleSaveEntry = (e: React.FormEvent) => {
+  const handleSaveEntry = async (e: React.FormEvent) => {
     e.preventDefault();
     if (formState.paidAmount === '' || isNaN(Number(formState.paidAmount)) || Number(formState.paidAmount) < 0) {
       alert('পরিশোধিত টাকার পরিমাণ দেওয়া বাধ্যতামূলক');
       return;
     }
 
-    const actionTitle = editingPaymentId
-      ? 'ভাড়ার এন্ট্রি পরিবর্তন নিশ্চিতকরণ'
-      : 'নতুন ভাড়ার হিসাব সংরক্ষণ নিশ্চিতকরণ';
-    const actionDesc = editingPaymentId
-      ? `${unitTitle} এর ${formatMonthLabelBn(formState.month)} এর এন্ট্রি পরিবর্তন করতে অ্যাডমিন পাসওয়ার্ড দিন।`
-      : `${unitTitle} এর ${formatMonthLabelBn(formState.month)} এর জন্য ৳${Number(formState.paidAmount).toLocaleString('en-IN')} পরিশোধ সংরক্ষণ করতে অ্যাডমিন পাসওয়ার্ড দিন।`;
+    try {
+      const [yStr, mStr] = formState.month.split('-');
+      const mIdx = Math.max(0, Math.min(11, parseInt(mStr, 10) - 1));
+      const bnMonthName = BENGALI_MONTHS[mIdx];
 
-    triggerPasswordConfirm(actionTitle, actionDesc, async () => {
-      try {
-        const [yStr, mStr] = formState.month.split('-');
-        const mIdx = Math.max(0, Math.min(11, parseInt(mStr, 10) - 1));
-        const bnMonthName = BENGALI_MONTHS[mIdx];
+      const url = editingPaymentId ? `/api/payments/${editingPaymentId}` : '/api/payments';
+      const method = editingPaymentId ? 'PATCH' : 'POST';
 
-        const url = editingPaymentId ? `/api/payments/${editingPaymentId}` : '/api/payments';
-        const method = editingPaymentId ? 'PATCH' : 'POST';
-
-        const res = await fetch(url, {
-          method,
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            flatId: flat.id,
-            month: formState.month,
-            day: formState.day ? Number(formState.day) : null,
-            monthName: bnMonthName,
-            year: Number(yStr),
-            baseRent: Number(formState.baseRent),
-            liftFee: Number(formState.liftFee),
-            currentBill: Number(formState.currentBill),
-            parkingCharge: Number(formState.parkingCharge),
-            extraCharge: Number(formState.extraCharge),
-            extraChargeLabel: formState.extraChargeLabel,
-            previousDue: Number(formState.previousDue),
-            paidAmount: Number(formState.paidAmount),
-            method: formState.method,
-            referenceNo: formState.referenceNo,
-            notes: formState.notes,
-            addRemainingToDue: formState.addRemainingToDue,
-          }),
-        });
-        const data = await res.json();
-        if (res.ok) {
-          setShowAddForm(false);
-          setEditingPaymentId(null);
-          await onDataChanged(data.message || 'ভাড়ার তথ্য সফলভাবে সংরক্ষিত হয়েছে।');
-        } else {
-          alert(data.error || 'সংরক্ষণ করা যায়নি');
-        }
-      } catch {
-        alert('সার্ভারে যোগাযোগ করা সম্ভব হয়নি');
+      const res = await fetch(url, {
+        method,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          flatId: flat.id,
+          month: formState.month,
+          day: formState.day ? Number(formState.day) : null,
+          monthName: bnMonthName,
+          year: Number(yStr),
+          baseRent: Number(formState.baseRent),
+          liftFee: Number(formState.liftFee),
+          currentBill: Number(formState.currentBill),
+          parkingCharge: Number(formState.parkingCharge),
+          extraCharge: Number(formState.extraCharge),
+          extraChargeLabel: formState.extraChargeLabel,
+          previousDue: Number(formState.previousDue),
+          paidAmount: Number(formState.paidAmount),
+          method: formState.method,
+          referenceNo: formState.referenceNo,
+          notes: formState.notes,
+          addRemainingToDue: formState.addRemainingToDue,
+        }),
+      });
+      const data = await res.json();
+      if (res.ok) {
+        setShowAddForm(false);
+        setEditingPaymentId(null);
+        await onDataChanged(data.message || 'ভাড়ার তথ্য সফলভাবে সংরক্ষিত হয়েছে।');
+      } else {
+        alert(data.error || 'সংরক্ষণ করা যায়নি');
       }
-    });
+    } catch {
+      alert('সার্ভারে যোগাযোগ করা সম্ভব হয়নি');
+    }
   };
 
-  const handleDeleteEntry = (payment: any) => {
-    triggerPasswordConfirm(
-      'ভাড়ার এন্ট্রি অপসারণ নিশ্চিতকরণ',
-      `${unitTitle} এর রসিদ নং ${payment.receiptNo} (${formatMonthLabelBn(payment.month)}) মুছে ফেলতে অ্যাডমিন পাসওয়ার্ড দিন।`,
-      async () => {
-        try {
-          const res = await fetch(`/api/payments/${payment.id}`, { method: 'DELETE' });
-          const data = await res.json();
-          if (res.ok) {
-            await onDataChanged(data.message || 'এন্ট্রি মুছে ফেলা হয়েছে।');
-          } else {
-            alert(data.error || 'মুছে ফেলা যায়নি');
-          }
-        } catch {
-          alert('সার্ভারে যোগাযোগ করা যায়নি');
-        }
+  const handleDeleteEntry = async (payment: any) => {
+    try {
+      const res = await fetch(`/api/payments/${payment.id}`, { method: 'DELETE' });
+      const data = await res.json();
+      if (res.ok) {
+        await onDataChanged(data.message || 'এন্ট্রি মুছে ফেলা হয়েছে।');
+      } else {
+        alert(data.error || 'মুছে ফেলা যায়নি');
       }
-    );
+    } catch {
+      alert('সার্ভারে যোগাযোগ করা সম্ভব হয়নি');
+    }
   };
 
   const handleSendRowWhatsApp = (payment: any) => {

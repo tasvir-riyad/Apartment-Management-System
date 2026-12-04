@@ -554,37 +554,31 @@ export default function AdminDashboardPage() {
     if (!targetChargeFlat) return;
     const unitTitle = formatUnitLabel(targetChargeFlat, 'bn');
 
-    triggerActionWithPasswordConfirmation(
-      'ভাড়া ও চার্জ পরিবর্তন নিশ্চিতকরণ',
-      `${unitTitle} এর মূল ভাড়া (৳${Number(chargeEditForm.baseRent || 0).toLocaleString('en-IN')}), লিফট ফি, কারেন্ট বিল ও পার্কিং চার্জ হালনাগাদ করতে অ্যাডমিন পাসওয়ার্ড দিন।`,
-      async () => {
-        try {
-          const res = await fetch('/api/flats', {
-            method: 'PUT',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              id: targetChargeFlat.id,
-              baseRent: Number(chargeEditForm.baseRent || 0),
-              liftFee: Number(chargeEditForm.liftFee || 0),
-              currentBill: Number(chargeEditForm.currentBill || 0),
-              parkingCharge: Number(chargeEditForm.parkingCharge || 0),
-            }),
-          });
-          const data = await res.json();
-          if (res.ok) {
-            setChargeEditModalOpen(false);
-            showToast(
-              `${unitTitle} এর ভাড়া ও চার্জসমূহ সফলভাবে হালনাগাদ হয়েছে এবং মূল ওয়েবসাইটে প্রকাশিত হয়েছে।`
-            );
-            await fetchData(true);
-          } else {
-            alert(data.error || 'চার্জ পরিবর্তন ব্যর্থ হয়েছে');
-          }
-        } catch {
-          alert('সার্ভারে যোগাযোগ করা সম্ভব হয়নি');
-        }
+    try {
+      const res = await fetch('/api/flats', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          id: targetChargeFlat.id,
+          baseRent: Number(chargeEditForm.baseRent || 0),
+          liftFee: Number(chargeEditForm.liftFee || 0),
+          currentBill: Number(chargeEditForm.currentBill || 0),
+          parkingCharge: Number(chargeEditForm.parkingCharge || 0),
+        }),
+      });
+      const data = await res.json();
+      if (res.ok) {
+        setChargeEditModalOpen(false);
+        showToast(
+          `${unitTitle} এর ভাড়া ও চার্জসমূহ সফলভাবে হালনাগাদ হয়েছে এবং মূল ওয়েবসাইটে প্রকাশিত হয়েছে।`
+        );
+        await fetchData(true);
+      } else {
+        alert(data.error || 'চার্জ পরিবর্তন ব্যর্থ হয়েছে');
       }
-    );
+    } catch {
+      alert('সার্ভারে যোগাযোগ করা সম্ভব হয়নি');
+    }
   };
 
   // Handler: Apply Bulk / Selected Lift Fee
@@ -747,58 +741,50 @@ export default function AdminDashboardPage() {
       return;
     }
 
-    const targetFlat = serialFlats.find((f: any) => f.id === billForm.flatId);
-    const unitTitle = formatUnitLabel(targetFlat, 'bn');
     const mIdx = Math.max(0, BENGALI_MONTHS.indexOf(billForm.monthName));
     const derivedBillingMonth = `${billForm.year}-${String(mIdx + 1).padStart(2, '0')}`;
 
-    triggerActionWithPasswordConfirmation(
-      'ইনভয়েস ও অফিসিয়াল রিসিট তৈরি নিশ্চিতকরণ',
-      `${unitTitle} এর জন্য ৳${Number(billForm.paidAmount).toLocaleString('en-IN')} জমার অফিসিয়াল ইনভয়েস ও রিসিট অনুমোদনে অ্যাডমিন পাসওয়ার্ড দিন।`,
-      async () => {
-        try {
-          const res = await fetch('/api/bills/generate-receipt', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              ...billForm,
-              baseRent: Number(billForm.baseRent || 0),
-              liftFee: Number(billForm.liftFee || 0),
-              currentBill: Number(billForm.currentBill || 0),
-              parkingCharge: Number(billForm.parkingCharge || 0),
-              extraCharge: Number(billForm.extraCharge || 0),
-              previousDue: Number(billForm.previousDue || 0),
-              day: billForm.day ? Number(billForm.day) : null,
-              billingMonth: derivedBillingMonth,
-              paidAmount: Number(billForm.paidAmount),
-            }),
-          });
-          const data = await res.json();
-          if (res.ok) {
-            setBillReportModalOpen(false);
-            if (data.receipt) {
-              setSelectedReceipt(data.receipt);
-            } else if (data.receiptNo) {
-              const receiptRes = await fetch(`/api/receipts/${data.receiptNo}`);
-              const receiptJson = await receiptRes.json();
-              if (receiptJson.success) {
-                setSelectedReceipt(receiptJson.receipt);
-              }
-            }
-            showToast(
-              data.dueAlertMessage
-                ? `${data.message} ⚠️ ${data.dueAlertMessage}`
-                : `ইনভয়েস ও মানি রিসিট সফলভাবে তৈরি হয়েছে! রসিদ নং: ${data.receiptNo}`
-            );
-            await fetchData(true);
-          } else {
-            alert(data.error || 'রসিদ তৈরিতে সমস্যা হয়েছে');
+    try {
+      const res = await fetch('/api/bills/generate-receipt', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          ...billForm,
+          baseRent: Number(billForm.baseRent || 0),
+          liftFee: Number(billForm.liftFee || 0),
+          currentBill: Number(billForm.currentBill || 0),
+          parkingCharge: Number(billForm.parkingCharge || 0),
+          extraCharge: Number(billForm.extraCharge || 0),
+          previousDue: Number(billForm.previousDue || 0),
+          day: billForm.day ? Number(billForm.day) : null,
+          billingMonth: derivedBillingMonth,
+          paidAmount: Number(billForm.paidAmount),
+        }),
+      });
+      const data = await res.json();
+      if (res.ok) {
+        setBillReportModalOpen(false);
+        if (data.receipt) {
+          setSelectedReceipt(data.receipt);
+        } else if (data.receiptNo) {
+          const receiptRes = await fetch(`/api/receipts/${data.receiptNo}`);
+          const receiptJson = await receiptRes.json();
+          if (receiptJson.success) {
+            setSelectedReceipt(receiptJson.receipt);
           }
-        } catch {
-          alert('সার্ভারে যোগাযোগ করা যায়নি');
         }
+        showToast(
+          data.dueAlertMessage
+            ? `${data.message} ⚠️ ${data.dueAlertMessage}`
+            : `ইনভয়েস ও মানি রিসিট সফলভাবে তৈরি হয়েছে! রসিদ নং: ${data.receiptNo}`
+        );
+        await fetchData(true);
+      } else {
+        alert(data.error || 'রসিদ তৈরিতে সমস্যা হয়েছে');
       }
-    );
+    } catch {
+      alert('সার্ভারে যোগাযোগ করা যায়নি');
+    }
   };
 
   // Handler: Open Manual বকেয়া Modal
@@ -817,77 +803,61 @@ export default function AdminDashboardPage() {
   const handleDueSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!targetDueFlat) return;
-    const unitTitle = formatUnitLabel(targetDueFlat, 'bn');
 
-    const actionLabels: Record<string, string> = {
-      ADD: `বকেয়াতে ৳${Number(dueAmountInput).toLocaleString('en-IN')} যোগ`,
-      SET: `বকেয়া ম্যানুয়ালি ৳${Number(dueAmountInput).toLocaleString('en-IN')} নির্ধারণ`,
-      CLEAR_ALL: 'সম্পূর্ণ বকেয়া পরিশোধ (Clear All)',
-      PARTIAL: `বকেয়া থেকে ৳${Number(dueAmountInput).toLocaleString('en-IN')} পরিশোধ`,
-    };
-
-    triggerActionWithPasswordConfirmation(
-      'বকেয়া ব্যবস্থাপনা নিশ্চিতকরণ',
-      `${unitTitle} এর ${actionLabels[dueAction]} নিশ্চিত করতে অ্যাডমিন পাসওয়ার্ড দিন।`,
-      async () => {
-        try {
-          let res: Response;
-          if (dueAction === 'CLEAR_ALL' || dueAction === 'PARTIAL') {
-            res = await fetch('/api/dues/clear', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({
-                flatId: targetDueFlat.id,
-                action: dueAction,
-                amount: dueAction === 'PARTIAL' ? Number(dueAmountInput) : undefined,
-                note: dueNoteInput,
-              }),
-            });
-          } else {
-            res = await fetch('/api/dues/manual', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({
-                flatId: targetDueFlat.id,
-                action: dueAction,
-                amount: Number(dueAmountInput),
-                note: dueNoteInput,
-              }),
-            });
-          }
-
-          const data = await res.json();
-          if (res.ok) {
-            setDueModalOpen(false);
-            showToast(data.message);
-            await fetchData(true);
-          } else {
-            alert(data.error || 'বকেয়া আপডেট ব্যর্থ হয়েছে');
-          }
-        } catch {
-          alert('সার্ভারে সমস্যা হয়েছে');
-        }
-      }
-    );
-  };
-
-  const handleDismissDueAlert = (flat: any) => {
-    triggerActionWithPasswordConfirmation(
-      'বকেয়া নোটিশ নিষ্পত্তি',
-      `${formatUnitLabel(flat, 'bn')} এর অবশিষ্ট বকেয়া নোটিশটি বন্ধ করতে অ্যাডমিন পাসওয়ার্ড দিন।`,
-      async () => {
-        const res = await fetch('/api/dues/manual', {
+    try {
+      let res: Response;
+      if (dueAction === 'CLEAR_ALL' || dueAction === 'PARTIAL') {
+        res = await fetch('/api/dues/clear', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ flatId: flat.id, action: 'DISMISS_ALERT' }),
+          body: JSON.stringify({
+            flatId: targetDueFlat.id,
+            action: dueAction,
+            amount: dueAction === 'PARTIAL' ? Number(dueAmountInput) : undefined,
+            note: dueNoteInput,
+          }),
         });
-        const data = await res.json();
-        if (res.ok) {
-          showToast(data.message);
-          await fetchData(true);
-        }
+      } else {
+        res = await fetch('/api/dues/manual', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            flatId: targetDueFlat.id,
+            action: dueAction,
+            amount: Number(dueAmountInput),
+            note: dueNoteInput,
+          }),
+        });
       }
-    );
+
+      const data = await res.json();
+      if (res.ok) {
+        setDueModalOpen(false);
+        showToast(data.message);
+        await fetchData(true);
+      } else {
+        alert(data.error || 'বকেয়া আপডেট ব্যর্থ হয়েছে');
+      }
+    } catch {
+      alert('সার্ভারে সমস্যা হয়েছে');
+    }
+  };
+
+  const handleDismissDueAlert = async (flat: any) => {
+    try {
+      const res = await fetch('/api/dues/manual', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ flatId: flat.id, action: 'DISMISS_ALERT' }),
+      });
+      const data = await res.json();
+      if (res.ok) {
+        showToast(data.message);
+        await fetchData(true);
+      }
+    } catch {
+      alert('সার্ভারে সমস্যা হয়েছে');
+    }
   };
 
   // Handler: Open Tenant Edit Modal
@@ -3831,7 +3801,6 @@ export default function AdminDashboardPage() {
           showToast(msg);
           await fetchData(true);
         }}
-        triggerPasswordConfirm={triggerActionWithPasswordConfirmation}
       />
 
       {/* ========================================================================= */}

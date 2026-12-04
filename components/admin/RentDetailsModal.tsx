@@ -403,10 +403,10 @@ export default function RentDetailsModal({
           <button
             onClick={onClose}
             className="px-3 py-2 rounded-xl bg-white/15 hover:bg-white/25 border border-white/30 text-white cursor-pointer min-h-[40px] inline-flex items-center gap-1.5 text-xs font-bold shrink-0"
-            aria-label="পেছনে"
+            aria-label="ফিরে যান"
           >
             <ArrowLeft className="w-4 h-4 text-amber-300" />
-            <span>পেছনে</span>
+            <span>ফিরে যান</span>
           </button>
         </div>
 
@@ -574,7 +574,7 @@ export default function RentDetailsModal({
                   className="px-3 py-1.5 min-h-[36px] rounded-xl bg-white border border-slate-300 text-xs font-bold text-slate-800 hover:bg-slate-100 cursor-pointer inline-flex items-center gap-1"
                 >
                   <ArrowLeft className="w-3.5 h-3.5" />
-                  <span>পেছনে</span>
+                  <span>ফিরে যান</span>
                 </button>
               </div>
 

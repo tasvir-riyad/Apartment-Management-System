@@ -78,10 +78,10 @@ export default function DocumentViewerModal({
             <button
               onClick={onClose}
               className="sm:hidden px-3 py-2 rounded-xl bg-white/15 hover:bg-white/25 border border-white/30 text-white text-xs font-bold transition cursor-pointer min-h-[40px] inline-flex items-center gap-1 shrink-0"
-              aria-label="পেছনে"
+              aria-label="ফিরে যান"
             >
               <ArrowLeft className="w-4 h-4 text-amber-300" />
-              <span>পেছনে</span>
+              <span>ফিরে যান</span>
             </button>
           </div>
 
@@ -106,10 +106,10 @@ export default function DocumentViewerModal({
             <button
               onClick={onClose}
               className="hidden sm:inline-flex px-3 py-2 rounded-xl bg-white/15 hover:bg-white/25 border border-white/30 text-white text-xs font-bold transition cursor-pointer min-h-[40px] items-center gap-1.5"
-              aria-label="পেছনে"
+              aria-label="ফিরে যান"
             >
               <ArrowLeft className="w-4 h-4 text-amber-300" />
-              <span>পেছনে</span>
+              <span>ফিরে যান</span>
             </button>
           </div>
         </div>

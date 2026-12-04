@@ -261,7 +261,7 @@ export default function Navbar({ user }: NavbarProps) {
                 className="w-full flex items-center justify-center gap-1.5 py-2.5 px-4 min-h-[42px] rounded-xl bg-white/10 hover:bg-white/20 border border-white/20 text-xs font-bold text-white transition cursor-pointer"
               >
                 <X className="w-4 h-4 text-amber-300" />
-                <span>পেছনে / মেনু বন্ধ করুন</span>
+                <span>মেনু বন্ধ করুন</span>
               </button>
             </div>
           </div>

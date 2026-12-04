@@ -343,6 +343,8 @@ export default function AdminDashboardPage() {
     let fullCapacityRent = 0;
     let totalDue = 0;
     let dueAlertCount = 0;
+    const dueFlats: { id: string; label: string; shortLabel: string; amount: number; flat: any }[] = [];
+    const alertFlats: { id: string; label: string; shortLabel: string; amount: number; flat: any }[] = [];
 
     for (const flat of rentableFlats) {
       if (isShopUnit(flat)) shopCount++;
@@ -363,7 +365,26 @@ export default function AdminDashboardPage() {
       const dueItem = duesData?.flats?.find((df: any) => df.flatId === flat.id);
       const dueVal = Number(dueItem?.totalDue ?? flat.manualDue ?? 0);
       totalDue += dueVal;
-      if (Number(flat.pendingDueAlert || 0) > 0) dueAlertCount++;
+      if (dueVal > 0) {
+        dueFlats.push({
+          id: flat.id,
+          label: formatUnitLabel(flat, 'bn'),
+          shortLabel: formatUnitShort(flat, 'bn'),
+          amount: dueVal,
+          flat,
+        });
+      }
+      const alertVal = Number(flat.pendingDueAlert || 0);
+      if (alertVal > 0) {
+        dueAlertCount++;
+        alertFlats.push({
+          id: flat.id,
+          label: formatUnitLabel(flat, 'bn'),
+          shortLabel: formatUnitShort(flat, 'bn'),
+          amount: alertVal,
+          flat,
+        });
+      }
     }
 
     return {
@@ -378,6 +399,8 @@ export default function AdminDashboardPage() {
       fullCapacityRent,
       totalDue: Math.max(totalDue, duesData?.summary?.totalDueOverall || 0),
       dueAlertCount,
+      dueFlats,
+      alertFlats,
     };
   }, [allFlats, rentableFlats, duesData, getActiveTenantForFlat]);
 
@@ -1319,10 +1342,17 @@ export default function AdminDashboardPage() {
                 </div>
               </div>
 
-              {/* Card 3: Total Pending বকেয়া */}
+              {/* Card 3: Total Pending বকেয়া (Shows exact flat(s) with due) */}
               <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-xs flex flex-col justify-between sm:col-span-2 lg:col-span-1">
                 <div>
-                  <span className="text-xs font-bold text-slate-500 block">বর্তমান মোট বকেয়া (Due)</span>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-slate-500 block">বর্তমান মোট বকেয়া (Due)</span>
+                    {dashboardStats.dueFlats.length > 0 && (
+                      <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-red-100 text-red-800 border border-red-200">
+                        {toBanglaDigits(dashboardStats.dueFlats.length)}টি ইউনিট
+                      </span>
+                    )}
+                  </div>
                   <span
                     className={`text-2xl sm:text-3xl font-black mt-1 block font-mono ${
                       dashboardStats.totalDue > 0 ? 'text-red-700' : 'text-emerald-700'
@@ -1331,15 +1361,49 @@ export default function AdminDashboardPage() {
                     {formatMoney(dashboardStats.totalDue)}
                   </span>
                 </div>
-                <div className="mt-3 pt-2.5 border-t border-slate-100 text-[11px] font-semibold">
-                  {dashboardStats.dueAlertCount > 0 ? (
-                    <span className="text-amber-800 flex items-center gap-1 font-bold">
+                <div className="mt-3 pt-2.5 border-t border-slate-100 text-[11px] font-semibold space-y-1.5">
+                  {dashboardStats.dueFlats.length > 0 ? (
+                    <div className="space-y-1">
+                      <span className="text-[10px] font-bold text-slate-500 block">
+                        যে ইউনিটগুলোতে বকেয়া আছে (ক্লিক করে সমন্বয় করুন):
+                      </span>
+                      <div className="flex flex-wrap gap-1.5 max-h-24 overflow-y-auto">
+                        {dashboardStats.dueFlats.map((df) => (
+                          <button
+                            key={df.id}
+                            type="button"
+                            onClick={() => openDueModal(df.flat)}
+                            className="px-2 py-1 rounded-lg bg-red-50 hover:bg-red-100 text-red-800 border border-red-200 font-bold text-[11px] inline-flex items-center gap-1 cursor-pointer transition"
+                          >
+                            <span>{df.label}:</span>
+                            <span className="font-mono font-black">{formatMoney(df.amount)}</span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  ) : null}
+
+                  {dashboardStats.alertFlats.length > 0 ? (
+                    <div className="flex flex-wrap items-center gap-1 text-amber-800 font-bold">
                       <AlertTriangle className="w-3.5 h-3.5 text-amber-600 shrink-0" />
-                      <span>{toBanglaDigits(dashboardStats.dueAlertCount)}টি ইউনিটে আংশিক পেমেন্ট নোটিশ</span>
+                      <span>নোটিশ:</span>
+                      {dashboardStats.alertFlats.map((af) => (
+                        <button
+                          key={af.id}
+                          type="button"
+                          onClick={() => openDueModal(af.flat)}
+                          className="px-1.5 py-0.5 rounded bg-amber-50 hover:bg-amber-100 border border-amber-300 text-amber-900 text-[10px] font-black cursor-pointer"
+                        >
+                          {af.label} ({formatMoney(af.amount)})
+                        </button>
+                      ))}
+                    </div>
+                  ) : dashboardStats.dueFlats.length === 0 ? (
+                    <span className="text-emerald-700 flex items-center gap-1 font-bold">
+                      <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                      <span>কোনো ফ্ল্যাটে বকেয়া নেই (সকল পরিশোধিত)</span>
                     </span>
-                  ) : (
-                    <span className="text-slate-500">অ্যাডমিন কর্তৃক ম্যানুয়াল বকেয়া হিসাব</span>
-                  )}
+                  ) : null}
                 </div>
               </div>
             </div>
@@ -2708,7 +2772,7 @@ export default function AdminDashboardPage() {
                 className="inline-flex items-center gap-1 px-3 py-1.5 min-h-[38px] rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-300 text-slate-900 font-bold text-xs cursor-pointer shrink-0"
               >
                 <ArrowLeft className="w-3.5 h-3.5 text-blue-900" />
-                <span>পেছনে</span>
+                <span>ফিরে যান</span>
               </button>
             </div>
 
@@ -2835,7 +2899,7 @@ export default function AdminDashboardPage() {
                 className="inline-flex items-center gap-1 px-3 py-1.5 min-h-[38px] rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-300 text-slate-900 font-bold text-xs cursor-pointer shrink-0"
               >
                 <ArrowLeft className="w-3.5 h-3.5 text-blue-900" />
-                <span>পেছনে</span>
+                <span>ফিরে যান</span>
               </button>
             </div>
 
@@ -2992,7 +3056,7 @@ export default function AdminDashboardPage() {
                 className="inline-flex items-center gap-1 px-3 py-1.5 min-h-[38px] rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-300 text-slate-900 font-bold text-xs cursor-pointer shrink-0"
               >
                 <ArrowLeft className="w-3.5 h-3.5 text-blue-900" />
-                <span>পেছনে</span>
+                <span>ফিরে যান</span>
               </button>
             </div>
 
@@ -3174,7 +3238,7 @@ export default function AdminDashboardPage() {
                 className="inline-flex items-center gap-1 px-3 py-1.5 min-h-[38px] rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-300 text-slate-900 font-bold text-xs cursor-pointer shrink-0"
               >
                 <ArrowLeft className="w-3.5 h-3.5 text-blue-900" />
-                <span>পেছনে</span>
+                <span>ফিরে যান</span>
               </button>
             </div>
 
@@ -3259,7 +3323,7 @@ export default function AdminDashboardPage() {
                 className="inline-flex items-center gap-1 px-3 py-1.5 min-h-[36px] rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-300 text-slate-900 font-bold text-xs cursor-pointer"
               >
                 <ArrowLeft className="w-3.5 h-3.5 text-blue-900" />
-                <span>পেছনে</span>
+                <span>ফিরে যান</span>
               </button>
             </div>
             <div className="w-12 h-12 rounded-2xl bg-amber-100 border border-amber-300 flex items-center justify-center mx-auto mb-4 text-amber-700">
@@ -3350,7 +3414,7 @@ export default function AdminDashboardPage() {
                 className="inline-flex items-center gap-1 px-3 py-1.5 min-h-[38px] rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-300 text-slate-900 font-bold text-xs cursor-pointer shrink-0"
               >
                 <ArrowLeft className="w-3.5 h-3.5 text-blue-900" />
-                <span>পেছনে</span>
+                <span>ফিরে যান</span>
               </button>
             </div>
 
@@ -3798,7 +3862,7 @@ export default function AdminDashboardPage() {
                 className="inline-flex items-center gap-1 px-3 py-1.5 min-h-[36px] rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-300 text-slate-900 font-bold text-xs cursor-pointer"
               >
                 <ArrowLeft className="w-3.5 h-3.5 text-blue-900" />
-                <span>পেছনে</span>
+                <span>ফিরে যান</span>
               </button>
             </div>
             <div className="w-12 h-12 rounded-2xl bg-blue-100 border border-blue-200 flex items-center justify-center mx-auto mb-4 text-blue-900">

@@ -374,62 +374,39 @@ export default function ReceiptModal({
       }
     }
 
-    // Download actual PDF file first so it's immediately ready to attach in WhatsApp
     const dlUrl = URL.createObjectURL(pdfFile);
     const a = document.createElement('a');
     a.href = dlUrl;
     a.download = fileName;
     a.click();
-    URL.revokeObjectURL(dlUrl);
+    setTimeout(() => URL.revokeObjectURL(dlUrl), 1500);
 
-    // On mobile share-capable browsers when a specific number IS set:
-    // copy the phone number to clipboard if available, then open target number chat OR share sheet!
+    const receiptOrigin =
+      (typeof window !== 'undefined' && window.location.origin) || 'https://www.sayedi-tower.me';
+    const introMsg = encodeURIComponent(
+      `সাঈদী টাওয়ার — ${unitDisplay} (${displayMonth}) এর ভাড়ার রশিদ PDF (${receipt.receiptNo}) সংযুক্ত করা হলো।\nরশিদ লিংক: ${receiptOrigin}/receipt/${receipt.receiptNo}`
+    );
+
+    // When a specific phone number is provided, ALWAYS take the user directly to that WhatsApp chat!
     if (targetSpecific && waPhone) {
-      if (canShareFiles) {
-        try {
-          if (rawPhone && navigator.clipboard?.writeText) {
-            await navigator.clipboard.writeText(rawPhone);
-          }
-        } catch {}
-        try {
-          await navigator.share({
-            title: `সাঈদী টাওয়ার ইনভয়েস (${receipt.receiptNo})`,
-            files: [pdfFile],
-          });
-          setShareNotice({
-            type: 'info',
-            text: `নম্বর (${rawPhone}) কপি করা হয়েছে — WhatsApp-এ উক্ত নম্বর বা যেকোনো ব্যক্তিকে বেছে PDF পাঠান। নম্বরে WhatsApp না থাকলে নিচের "অন্য নম্বরে পাঠান" ব্যবহার করুন।`,
-          });
-          return;
-        } catch (err: any) {
-          if (err?.name === 'AbortError') return;
-        }
+      const waUrl = `https://api.whatsapp.com/send?phone=${waPhone}&text=${introMsg}`;
+      const opened = window.open(waUrl, '_blank', 'noopener,noreferrer');
+      if (!opened) {
+        window.location.href = waUrl;
       }
-
-      const introMsg = encodeURIComponent(
-        `সাঈদী টাওয়ার — ${unitDisplay} (${displayMonth}) এর ভাড়ার রশিদ PDF (${receipt.receiptNo}) সংযুক্ত করা হলো।\nলিংক: ${(typeof window !== 'undefined' && window.location.origin) || 'https://www.sayedi-tower.me'}/receipt/${receipt.receiptNo}`
-      );
-      window.open(
-        `https://api.whatsapp.com/send?phone=${waPhone}&text=${introMsg}`,
-        '_blank',
-        'noopener,noreferrer'
-      );
       setShareNotice({
         type: 'info',
-        text: `${rawPhone} নম্বরের WhatsApp খোলা হয়েছে এবং PDF (${fileName}) ডাউনলোড হয়েছে। যদি এই নম্বরে WhatsApp না থাকে, নিচের "অন্য যেকোনো নম্বরে পাঠান" বাটনে ট্যাপ করুন।`,
+        text: `${rawPhone} নম্বরের WhatsApp খোলা হয়েছে এবং PDF (${fileName}) ডাউনলোড হয়েছে। যদি এই নম্বরে WhatsApp না থাকে, নিচের "অন্য নম্বরে পাঠান" বাটনে ট্যাপ করুন।`,
       });
       return;
     }
 
-    // Open generic WhatsApp contact chooser (no phone= lock) so admin can pick ANYONE
-    const introMsg = encodeURIComponent(
-      `সাঈদী টাওয়ার — ${unitDisplay} (${displayMonth}) এর ভাড়ার রশিদ PDF (${receipt.receiptNo}) সংযুক্ত করা হলো।\nলিংক: ${(typeof window !== 'undefined' && window.location.origin) || 'https://www.sayedi-tower.me'}/receipt/${receipt.receiptNo}`
-    );
-    window.open(
-      `https://api.whatsapp.com/send?text=${introMsg}`,
-      '_blank',
-      'noopener,noreferrer'
-    );
+    // Fallback contact chooser (no phone= lock) so admin can send to anyone they want
+    const waUrl = `https://api.whatsapp.com/send?text=${introMsg}`;
+    const opened = window.open(waUrl, '_blank', 'noopener,noreferrer');
+    if (!opened) {
+      window.location.href = waUrl;
+    }
     setShareNotice({
       type: 'info',
       text: `PDF (${fileName}) ডাউনলোড হয়েছে এবং WhatsApp কন্টাক্ট তালিকা খোলা হয়েছে — আপনার পছন্দের যেকোনো ব্যক্তিকে পাঠিয়ে দিন।`,
@@ -553,8 +530,8 @@ export default function ReceiptModal({
               <button
                 onClick={onClose}
                 className="px-3 py-2 text-slate-900 bg-slate-100 hover:bg-slate-200 border border-slate-300 rounded-xl transition cursor-pointer min-h-[40px] inline-flex items-center gap-1.5 text-xs font-bold shrink-0"
-                aria-label={isStandalone ? 'হোমপেজ' : 'পেছনে যান'}
-                title={isStandalone ? 'হোমপেজ' : 'পেছনে যান'}
+                aria-label={isStandalone ? 'হোমপেজ' : 'ফিরে যান'}
+                title={isStandalone ? 'হোমপেজ' : 'ফিরে যান'}
               >
                 {isStandalone ? (
                   <>
@@ -564,7 +541,7 @@ export default function ReceiptModal({
                 ) : (
                   <>
                     <ArrowLeft className="w-4 h-4 text-blue-900" />
-                    <span>পেছনে</span>
+                    <span>ফিরে যান</span>
                   </>
                 )}
               </button>
